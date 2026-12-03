@@ -246,6 +246,10 @@ async function waitForIntro(page) {
         if (!own) continue
         const r = e.getBoundingClientRect(), cs = getComputedStyle(e)
         if (r.bottom < 0 || r.top > innerHeight || r.width < 2 || cs.visibility === 'hidden' || +cs.opacity < 0.1) continue
+        // is the text really on top? A loading screen often COVERS the page that is already there.
+        const x = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2))
+        const top = document.elementFromPoint(x, y)
+        if (!top || !(e.contains(top) || top.contains(e))) continue
         n += own.length
       }
       return n
