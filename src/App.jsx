@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import './App.css'
+import { downloadLivePackage } from './livePackage.js'
 
 // The Twinframe logo: two overlapping frames (the screenshot and its code twin).
 function Logo() {
@@ -363,7 +364,11 @@ function App() {
     a.click()
     flash('Downloaded ' + a.download)
   }
-  function openInTab() { const w = window.open(); if (w) { w.document.write(exportHtml()); w.document.close() } }
+  function openInTab() {
+    if (live) return window.open(live.url, '_blank') // the live mirror: everything moves
+    const w = window.open(); if (w) { w.document.write(exportHtml()); w.document.close() }
+  }
+  function livePackage() { flash('Downloaded ' + downloadLivePackage(html, captured.url) + ' · unzip, double-click start.bat') }
 
   // Ctrl+V anywhere on the page pastes a screenshot.
   useEffect(() => {
@@ -589,7 +594,11 @@ function App() {
           {status === 'done' && html && !zip && (
             <div className="toolbar">
               <button onClick={copyCode}>⧉ Copy code</button>
-              <button onClick={downloadCode}>⬇ Download .html</button>
+              {live ? (
+                <button className="hot" onClick={livePackage} title="index.html + a tiny server, so it runs with everything moving on your PC">📦 Download live package (.zip)</button>
+              ) : (
+                <button onClick={downloadCode}>⬇ Download .html</button>
+              )}
               <button onClick={openInTab}>↗ Open in new tab</button>
               <span className="size">{(html.length / 1024).toFixed(0)} KB</span>
               {toast && <span className="toast">{toast}</span>}
