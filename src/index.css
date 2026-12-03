@@ -8,6 +8,13 @@
   --violet: #8b5cff;
   --pink: #ff4fd8;
 }
+
+/* THEMES: each one only changes these few colour "variables". Everything else uses them. */
+[data-theme="emerald"] { --bg: #020d09; --panel: rgba(10, 32, 25, 0.55); --line: rgba(60, 255, 170, 0.16); --text: #e6fff5; --muted: #86b8a5; --cyan: #2bffb1; --violet: #10b981; --pink: #d4ff5c; }
+[data-theme="crimson"] { --bg: #0e0306; --panel: rgba(38, 10, 16, 0.55); --line: rgba(255, 70, 100, 0.18); --text: #ffe9ee; --muted: #c08e98; --cyan: #ff3b5c; --violet: #b3123a; --pink: #ffb03b; }
+[data-theme="solar"] { --bg: #0e0903; --panel: rgba(36, 24, 8, 0.55); --line: rgba(255, 190, 80, 0.18); --text: #fff4e2; --muted: #c2a882; --cyan: #ffc23b; --violet: #ff7a1a; --pink: #ff3d7f; }
+[data-theme="ocean"] { --bg: #020914; --panel: rgba(8, 22, 44, 0.55); --line: rgba(80, 170, 255, 0.18); --text: #e4f4ff; --muted: #86a4c2; --cyan: #3bc9ff; --violet: #2f6bff; --pink: #7cf8ff; }
+[data-theme="aurora"] { --bg: #040a10; --panel: rgba(10, 26, 34, 0.55); --line: rgba(120, 255, 200, 0.16); --text: #ecfff8; --muted: #8fb4ad; --cyan: #7cff6b; --violet: #3be3ff; --pink: #c86bff; }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: 'Space Grotesk', system-ui, sans-serif; background: var(--bg); color: var(--text); }
 button { font: inherit; cursor: pointer; }

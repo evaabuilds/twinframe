@@ -25,3 +25,6 @@ dist-ssr
 
 # test screenshots of real sites (not ours to publish)
 public/samples/
+
+# demo videos and screenshots (big files, kept only on this PC)
+docs/

@@ -104,6 +104,16 @@ function toBase64(f) {
   })
 }
 
+// Colour themes for the app itself (the dots at the top right)
+const THEMES = [
+  { id: 'neon', name: 'Neon', colors: ['#22e4ff', '#8b5cff', '#ff4fd8'] },
+  { id: 'emerald', name: 'Emerald', colors: ['#2bffb1', '#10b981', '#d4ff5c'] },
+  { id: 'crimson', name: 'Crimson', colors: ['#ff3b5c', '#b3123a', '#ffb03b'] },
+  { id: 'solar', name: 'Solar', colors: ['#ffc23b', '#ff7a1a', '#ff3d7f'] },
+  { id: 'ocean', name: 'Ocean', colors: ['#3bc9ff', '#2f6bff', '#7cf8ff'] },
+  { id: 'aurora', name: 'Aurora', colors: ['#7cff6b', '#3be3ff', '#c86bff'] },
+]
+
 function App() {
   // ----- what you gave us -----
   const [mode, setMode] = useState('link') // shot | link
@@ -132,8 +142,12 @@ function App() {
   const [view, setView] = useState('preview') // preview | code
   const [device, setDevice] = useState('laptop') // laptop | phone
   const [toast, setToast] = useState('')
+  const [theme, setTheme] = useState(() => localStorage.getItem('tf-theme') || 'neon')
+  // THEME: put data-theme="emerald" (etc.) on <html>; the CSS then swaps the colours. Saved for next time.
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('tf-theme', theme) }, [theme])
   const previewHtml = useDeferredValue(html)
   const linkInput = useRef(null)
+  const early = useRef({}) // SPEED: jobs we start in the background before you even ask
 
   const busy = status === 'working' || status === 'capturing'
   const range = pick && screens ? { from: pick.from, to: pick.to ?? pick.from } : null
@@ -167,6 +181,10 @@ function App() {
     try {
       const data = await api('/api/capture', { url: clean })
       setCaptured({ ...data, url: clean })
+      // SPEED: while you look at the photo, quietly start "scroll all screens" and "find pages".
+      // When you later click Part or Website, the answer is often already ready.
+      const later = (path) => { const job = api(path, { url: clean }); job.catch(() => {}); return job }
+      early.current = { url: clean, screens: later('/api/screens'), pages: later('/api/pages') }
       setImage(`data:${data.mimeType};base64,${data.imageBase64}`)
       setStatus('idle')
       if (method === 'ai' && mode === 'link') setMethod('exact')
@@ -186,13 +204,15 @@ function App() {
     if (id === 'part' && !screens) {
       setStep('Scrolling through the whole page…')
       setStatus('working')
-      try { setScreens((await api('/api/screens', { url: captured.url })).screens); setStatus('idle') } catch (err) { setError(err.message); setStatus('error') }
+      const job = (early.current.url === captured.url && early.current.screens) || api('/api/screens', { url: captured.url })
+      try { setScreens((await job).screens); setStatus('idle') } catch (err) { setError(err.message); setStatus('error') }
     }
     if (id === 'site' && !pages) {
       setStep('Looking for the other pages of this website…')
       setStatus('working')
       try {
-        const found = (await api('/api/pages', { url: captured.url })).pages
+        const job = (early.current.url === captured.url && early.current.pages) || api('/api/pages', { url: captured.url })
+        const found = (await job).pages
         setPages(found)
         setTicked(found.slice(0, 5).map((p) => p.url))
         setStatus('idle')
@@ -354,6 +374,12 @@ function App() {
       <header className="topbar">
         <div className="brand"><Logo /><h1>Twin<span>frame</span></h1></div>
         <p className="tagline">Any website in. Working code out.</p>
+        <div className="themes" role="group" aria-label="Theme">
+          {THEMES.map((t) => (
+            <button key={t.id} title={t.name} className={theme === t.id ? 'on' : ''} onClick={() => setTheme(t.id)}
+              style={{ background: `linear-gradient(135deg, ${t.colors.join(', ')})` }} />
+          ))}
+        </div>
         <span className={live ? 'status live' : 'status'}><i /> {live ? 'LIVE MIRROR · :5174' : busy ? 'PROCESSING' : 'SYSTEM READY'}</span>
       </header>
 

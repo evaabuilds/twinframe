@@ -21,16 +21,7 @@ function twinframeApi(apiKey) {
         res.setHeader('Content-Type', 'application/json')
         try {
           const { url } = JSON.parse(body)
-          const { backdrop, ...result } = await captureUrl(url)
-          // Check how close the snapshot is. If some 3D picture got lost, try again with the
-          // "backdrop" photo behind the page, and keep whichever version matches better.
-          const target = { imageBase64: result.imageBase64, mimeType: result.mimeType }
-          const plain = await renderAndScore({ html: result.snapshotHtml, ...target })
-          if (plain.score < 92 && backdrop) {
-            const html2 = withBackdrop(result.snapshotHtml, backdrop, /rgba\(.*,\s*0\)/.test(result.facts.pageBg) ? '#000' : result.facts.pageBg)
-            const backed = await renderAndScore({ html: html2, ...target })
-            if (backed.score > plain.score) result.snapshotHtml = html2
-          }
+          const result = await captureUrl(url)
           res.end(JSON.stringify({ ...result, pageInfo: describeFacts(result.facts) }))
         } catch (err) {
           res.statusCode = 500
@@ -65,7 +56,17 @@ function twinframeApi(apiKey) {
       route('/api/screens', ({ url }) => captureScreens(url))
       route('/api/snapshot-range', ({ url, y0, y1 }) => snapshotRange(url, y0, y1))
       // PAGE: the whole page top to bottom.  WEBSITE: list its pages, then zip the ones you tick.
-      route('/api/snapshot-page', ({ url }) => snapshotPage(url))
+      route('/api/snapshot-page', async ({ url }) => {
+        const { backdrop, ...snap } = await snapshotPage(url)
+        // if some 3D picture got lost, try with the "backdrop" photo behind the page and keep the better one
+        const target = { imageBase64: snap.imageBase64, mimeType: snap.mimeType }
+        const plain = await renderAndScore({ html: snap.snapshotHtml, ...target })
+        if (plain.score < 92 && backdrop) {
+          const html2 = withBackdrop(snap.snapshotHtml, backdrop, '#000')
+          if ((await renderAndScore({ html: html2, ...target })).score > plain.score) snap.snapshotHtml = html2
+        }
+        return snap
+      })
       route('/api/pages', ({ url }) => findPages(url))
       route('/api/site-zip', async ({ urls }) => {
         if (!Array.isArray(urls) || !urls.length) throw new Error('Tick at least one page')

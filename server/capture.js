@@ -19,13 +19,8 @@ const LIBRARIES = [
 ]
 
 export async function captureUrl(url) {
-  if (!/^https?:\/\//i.test(url)) throw new Error('Please give a full link starting with http:// or https://')
-  const browser = await puppeteer.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] })
+  const { browser, page } = await openPage(url)
   try {
-    const page = await browser.newPage()
-    await page.setViewport({ width: 1280, height: 800 })
-    await page.goto(url, { waitUntil: 'networkidle2', timeout: 45000 }).catch(() => {}) // slow sites: use what loaded
-    await new Promise((r) => setTimeout(r, 2500)) // let animations and 3D scenes draw
 
     // Look inside the page (this function runs in the website itself).
     const facts = await page.evaluate((libs) => {
@@ -76,15 +71,31 @@ export async function captureUrl(url) {
       }
     }, LIBRARIES.map((l) => ({ name: l.name, test: l.test.source, global: l.global })))
 
-    await new Promise((r) => setTimeout(r, 1500)) // a little more time for slow 3D scenes
-    // screenshot, backdrop and snapshot are taken one right after another, so they show the same moment
+    // SPEED: opening only needs a photo + facts. The snapshot is made later, when you press Clone.
     const shot = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })
-    const backdrop = await takeBackdrop(page)
-    const snapshotHtml = await takeSnapshot(page)
-    return { imageBase64: shot, mimeType: 'image/jpeg', facts, snapshotHtml, backdrop }
-  } finally {
+    // SPEED: don't close this tab yet. The next job for the same link (usually "all screens")
+    // can reuse it, so the website doesn't have to load a second time.
+    keepSpare(url, page)
+    return { imageBase64: shot, mimeType: 'image/jpeg', facts }
+  } catch (err) {
     await browser.close()
+    throw err
   }
+}
+
+// A "spare" tab = an already-loaded website tab we keep for 2 minutes in case we need it again.
+function keepSpare(url, page) {
+  const g = globalThis
+  g.__tfSpare?.page.close().catch(() => {})
+  const spare = { url, page }
+  g.__tfSpare = spare
+  setTimeout(() => { if (g.__tfSpare === spare) { g.__tfSpare = null; page.close().catch(() => {}) } }, 120000)
+}
+function takeSpare(url) {
+  const spare = globalThis.__tfSpare
+  if (!spare || spare.url !== url || spare.page.isClosed()) return null
+  globalThis.__tfSpare = null
+  return spare.page
 }
 
 // EXACT SNAPSHOT: save the page's real, already-drawn HTML (like the browser's "Save page as"),
@@ -166,21 +177,41 @@ async function scrollSlowly(page, y) {
   await page.evaluate(async (target) => {
     while (Math.abs(scrollY - target) > 5) {
       const before = scrollY
-      scrollBy(0, Math.sign(target - scrollY) * Math.min(400, Math.abs(target - scrollY)))
-      await new Promise((r) => setTimeout(r, 120))
+      scrollBy(0, Math.sign(target - scrollY) * Math.min(700, Math.abs(target - scrollY)))
+      await new Promise((r) => setTimeout(r, 80))
       if (scrollY === before) break // reached the end of the page
     }
   }, y)
 }
 
+// SPEED: we keep ONE robot browser running and only open/close tabs.
+// Starting Chrome takes 1-2 seconds every time, so this saves that on every click.
+function getBrowser() {
+  const g = globalThis
+  if (!g.__tfRobot) {
+    g.__tfRobot = puppeteer.launch({
+      headless: true,
+      // several tabs work at the same time, so tell Chrome NOT to slow down the tabs that are "in the back"
+      args: ['--enable-webgl', '--ignore-gpu-blocklist', '--disable-background-timer-throttling',
+        '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'],
+    })
+    g.__tfRobot.then((b) => b.on('disconnected', () => { g.__tfRobot = null }))
+  }
+  return g.__tfRobot
+}
+
+// SPEED: we don't wait for "every last file" anymore. We wait until the page is usable,
+// then at most 6 seconds for the network to go quiet, then a short moment for 3D to draw.
 async function openPage(url) {
   if (!/^https?:\/\//i.test(url)) throw new Error('Please give a full link starting with http:// or https://')
-  const browser = await puppeteer.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] })
-  const page = await browser.newPage()
+  const ready = takeSpare(url)
+  if (ready) return { page: ready, browser: { close: () => ready.close().catch(() => {}) } } // already loaded!
+  const page = await (await getBrowser()).newPage()
   await page.setViewport({ width: 1280, height: 800 })
-  await page.goto(url, { waitUntil: 'networkidle2', timeout: 45000 }).catch(() => {})
-  await new Promise((r) => setTimeout(r, 2500))
-  return { browser, page }
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
+  await page.waitForNetworkIdle({ idleTime: 500, timeout: 6000 }).catch(() => {})
+  await new Promise((r) => setTimeout(r, 1200))
+  return { page, browser: { close: () => page.close().catch(() => {}) } } // "closing" now only closes the tab
 }
 
 // SECTIONS step 1: walk down the whole page one screen at a time and take a small photo of each screen,
@@ -188,12 +219,28 @@ async function openPage(url) {
 export async function captureScreens(url) {
   const { browser, page } = await openPage(url)
   try {
-    const height = await page.evaluate(() => document.documentElement.scrollHeight)
+    const pageHeight = () => page.evaluate(() => document.documentElement.scrollHeight)
+    // some sites show a "loading…" screen first and only then become long. Wait (max 6s) for that.
+    for (let i = 0; i < 12 && (await pageHeight()) < 1000; i++) await new Promise((r) => setTimeout(r, 500))
+    // if scrolling is still locked by an intro animation, wait for it to end (max ~6s) so Screen 1 isn't a loader
+    for (let i = 0; i < 10; i++) {
+      if (await page.evaluate(() => { scrollTo(0, 200); const ok = scrollY > 0; scrollTo(0, 0); return ok })) break
+      await new Promise((r) => setTimeout(r, 600))
+    }
+    let height = await pageHeight()
     const screens = []
-    for (let y = 0; y < height && screens.length < 16; y += 800) {
+    for (let y = 0; screens.length < 16; y += 800) {
+      height = Math.max(height, await pageHeight()) // pages can grow while we scroll
+      if (y >= height) break
       await scrollSlowly(page, y)
-      await new Promise((r) => setTimeout(r, 900))
-      const realY = await page.evaluate(() => scrollY)
+      await new Promise((r) => setTimeout(r, 450))
+      let realY = await page.evaluate(() => scrollY)
+      // some sites lock scrolling while their intro "loading" animation plays. Keep trying for ~6s.
+      for (let i = 0; i < 10 && screens.length && realY === screens[screens.length - 1].y; i++) {
+        await new Promise((r) => setTimeout(r, 600))
+        await scrollSlowly(page, y)
+        realY = await page.evaluate(() => scrollY)
+      }
       if (screens.length && realY === screens[screens.length - 1].y) break
       const title = await page.evaluate(() => {
         // the biggest visible text on this screen is usually its title
@@ -213,7 +260,7 @@ export async function captureScreens(url) {
         const h = best && (best.closest('h1,h2,h3') || best)
         return h ? h.innerText.replace(/\s+/g, ' ').trim().slice(0, 50) : ''
       })
-      const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 70, encoding: 'base64' })
+      const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 60, encoding: 'base64' })
       screens.push({ y: realY, title, imageBase64 })
     }
     return { height, screens }
@@ -227,7 +274,7 @@ export async function snapshotRange(url, y0, y1) {
   const { browser, page } = await openPage(url)
   try {
     await scrollSlowly(page, y0)
-    await new Promise((r) => setTimeout(r, 1500))
+    await new Promise((r) => setTimeout(r, 900))
     const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })
     const snapshotHtml = await takeSnapshot(page, { y0, y1 })
     return { imageBase64, mimeType: 'image/jpeg', snapshotHtml }
@@ -241,12 +288,13 @@ export async function snapshotRange(url, y0, y1) {
 async function snapshotWholePage(page) {
   const height = await page.evaluate(() => document.documentElement.scrollHeight)
   await scrollSlowly(page, height)
-  await new Promise((r) => setTimeout(r, 1000))
+  await new Promise((r) => setTimeout(r, 500))
   await scrollSlowly(page, 0)
-  await new Promise((r) => setTimeout(r, 1500))
+  await new Promise((r) => setTimeout(r, 900))
   const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })
+  const backdrop = await takeBackdrop(page)
   const snapshotHtml = await takeSnapshot(page)
-  return { imageBase64, mimeType: 'image/jpeg', snapshotHtml, height }
+  return { imageBase64, mimeType: 'image/jpeg', snapshotHtml, backdrop, height }
 }
 
 export async function snapshotPage(url) {
@@ -291,38 +339,33 @@ export function fileNameFor(path) {
 
 // WEBSITE step 2: exact snapshot of every page you ticked, with links between them pointing at the
 // local files, so the downloaded folder works like a small offline copy of the site.
-export async function snapshotSite(urls, onProgress = () => {}) {
-  const browser = await puppeteer.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] })
+export async function snapshotSite(urls) {
   const files = {}
   // the first page you picked becomes index.html (the "home" of the folder)
-  const localNames = Object.fromEntries(urls.map((u, i) => { const p = new URL(u).pathname.replace(/\/$/, '') || '/'; return [p, i === 0 ? 'index.html' : fileNameFor(p)] }))
-  try {
-    for (const [i, u] of urls.entries()) {
-      onProgress(i, urls.length, u)
-      const page = await browser.newPage()
-      await page.setViewport({ width: 1280, height: 800 })
-      try {
-        await page.goto(u, { waitUntil: 'networkidle2', timeout: 45000 }).catch(() => {})
-        await new Promise((r) => setTimeout(r, 2000))
-        let { snapshotHtml } = await snapshotWholePage(page)
-        // point links to our own files where we have that page
-        snapshotHtml = snapshotHtml.replace(/href="([^"]+)"/g, (m, href) => {
-          try {
-            const t = new URL(href.replace(/&amp;/g, '&'), u)
-            const name = t.origin === new URL(u).origin && localNames[t.pathname.replace(/\/$/, '') || '/']
-            return name ? `href="./${name}${t.hash}"` : m
-          } catch { return m }
-        })
-        files[localNames[new URL(u).pathname.replace(/\/$/, '') || '/']] = snapshotHtml
-      } catch (err) {
-        files[localNames[new URL(u).pathname.replace(/\/$/, '') || '/'] + '.error.txt'] = String(err.message)
-      } finally {
-        await page.close()
-      }
+  const keyOf = (u) => new URL(u).pathname.replace(/\/$/, '') || '/'
+  const localNames = Object.fromEntries(urls.map((u, i) => [keyOf(u), i === 0 ? 'index.html' : fileNameFor(keyOf(u))]))
+  async function one(u) {
+    const { browser, page } = await openPage(u)
+    try {
+      let { snapshotHtml } = await snapshotWholePage(page)
+      // point links to our own files where we have that page
+      snapshotHtml = snapshotHtml.replace(/href="([^"]+)"/g, (m, href) => {
+        try {
+          const t = new URL(href.replace(/&amp;/g, '&'), u)
+          const name = t.origin === new URL(u).origin && localNames[t.pathname.replace(/\/$/, '') || '/']
+          return name ? `href="./${name}${t.hash}"` : m
+        } catch { return m }
+      })
+      files[localNames[keyOf(u)]] = snapshotHtml
+    } catch (err) {
+      files[localNames[keyOf(u)] + '.error.txt'] = String(err.message)
+    } finally {
+      await browser.close()
     }
-  } finally {
-    await browser.close()
   }
+  // SPEED: save 3 pages at the same time (3 tabs), instead of one after another
+  const queue = [...urls]
+  await Promise.all([0, 1, 2].map(async () => { while (queue.length) await one(queue.shift()) }))
   return files
 }
 

@@ -5,8 +5,8 @@
 .grid-bg {
   position: fixed; inset: 0; z-index: -2;
   background-image:
-    linear-gradient(rgba(34, 228, 255, 0.07) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(139, 92, 255, 0.07) 1px, transparent 1px);
+    linear-gradient(color-mix(in srgb, var(--cyan) 7%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--violet) 7%, transparent) 1px, transparent 1px);
   background-size: 44px 44px;
   mask-image: radial-gradient(ellipse at center, black 30%, transparent 80%);
   animation: drift 18s linear infinite;
@@ -21,7 +21,7 @@
 
 /* ---------- top bar ---------- */
 .topbar { display: flex; align-items: center; gap: 22px; padding: 18px 32px;
-          border-bottom: 1px solid var(--line); backdrop-filter: blur(10px); background: rgba(5, 6, 15, 0.5); }
+          border-bottom: 1px solid var(--line); backdrop-filter: blur(10px); background: color-mix(in srgb, var(--bg) 50%, transparent); }
 .brand { display: flex; align-items: center; gap: 10px; }
 .logo { width: 34px; height: 34px; }
 .logo rect { fill: none; stroke-width: 2.5; }
@@ -32,7 +32,7 @@
                  -webkit-background-clip: text; background-clip: text; color: transparent; }
 .tagline { margin: 0; color: var(--muted); }
 .status { margin-left: auto; display: flex; align-items: center; gap: 8px; font-family: 'JetBrains Mono', monospace;
-          font-size: 12px; color: var(--cyan); padding: 6px 12px; border: 1px solid rgba(34, 228, 255, 0.3); border-radius: 99px; }
+          font-size: 12px; color: var(--cyan); padding: 6px 12px; border: 1px solid color-mix(in srgb, var(--cyan) 30%, transparent); border-radius: 99px; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 10px var(--cyan);
             animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
@@ -42,7 +42,7 @@
 .panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .panel-head h2 { margin: 0; font-size: 14px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
-.tag { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--violet); border: 1px solid rgba(139, 92, 255, 0.4);
+.tag { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--violet); border: 1px solid color-mix(in srgb, var(--violet) 40%, transparent);
        border-radius: 6px; padding: 2px 6px; }
 
 /* a glass card with a thin glowing gradient border */
@@ -51,11 +51,11 @@
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
   background: var(--panel); backdrop-filter: blur(14px);
   border: 1px solid var(--line);
-  box-shadow: inset 0 0 40px rgba(139, 92, 255, 0.06), 0 20px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 0 40px color-mix(in srgb, var(--violet) 6%, transparent), 0 20px 60px rgba(0, 0, 0, 0.45);
 }
 
-.drop { cursor: pointer; text-align: center; padding: 24px; border: 1.5px dashed rgba(34, 228, 255, 0.35); transition: 0.25s; }
-.drop:hover { border-color: var(--cyan); box-shadow: 0 0 0 4px rgba(34, 228, 255, 0.08), 0 0 40px rgba(34, 228, 255, 0.15); transform: translateY(-2px); }
+.drop { cursor: pointer; text-align: center; padding: 24px; border: 1.5px dashed color-mix(in srgb, var(--cyan) 35%, transparent); transition: 0.25s; }
+.drop:hover { border-color: var(--cyan); box-shadow: 0 0 0 4px color-mix(in srgb, var(--cyan) 8%, transparent), 0 0 40px color-mix(in srgb, var(--cyan) 15%, transparent); transform: translateY(-2px); }
 .drop-icon { font-size: 46px; color: var(--cyan); text-shadow: 0 0 18px var(--cyan); animation: spin 12s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .big { font-size: 20px; font-weight: 500; }
@@ -69,7 +69,7 @@
         animation: scan 2.8s ease-in-out infinite; }
 @keyframes scan { 50% { top: calc(100% - 2px); } }
 .ghost { position: absolute; top: 14px; right: 14px; padding: 6px 14px; border-radius: 99px; color: var(--text);
-         background: rgba(5, 6, 15, 0.7); border: 1px solid var(--line); }
+         background: color-mix(in srgb, var(--bg) 70%, transparent); border: 1px solid var(--line); }
 .ghost:hover { border-color: var(--pink); color: var(--pink); }
 
 /* empty preview: a little orbiting dot while we wait */
@@ -81,17 +81,17 @@
 /* ---------- step 3: generate button, tabs, result ---------- */
 .actions { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; }
 .generate {
-  padding: 12px 26px; border-radius: 99px; border: none; font-weight: 700; font-size: 15px; color: #05060f;
+  padding: 12px 26px; border-radius: 99px; border: none; font-weight: 700; font-size: 15px; color: var(--bg);
   background: linear-gradient(90deg, var(--cyan), var(--violet), var(--pink)); background-size: 200% 100%;
-  box-shadow: 0 0 30px rgba(139, 92, 255, 0.5); animation: shine 4s linear infinite;
+  box-shadow: 0 0 30px color-mix(in srgb, var(--violet) 50%, transparent); animation: shine 4s linear infinite;
 }
-.generate:hover { box-shadow: 0 0 45px rgba(34, 228, 255, 0.7); }
+.generate:hover { box-shadow: 0 0 45px color-mix(in srgb, var(--cyan) 70%, transparent); }
 .generate:disabled { opacity: 0.85; cursor: wait; }
 @keyframes shine { to { background-position: 200% 0; } }
 
 .tabs { margin-left: auto; display: flex; gap: 4px; padding: 3px; border-radius: 99px; border: 1px solid var(--line); }
 .tabs button { border: none; background: none; color: var(--muted); padding: 4px 14px; border-radius: 99px; font-size: 13px; }
-.tabs button.on { background: rgba(139, 92, 255, 0.25); color: var(--text); }
+.tabs button.on { background: color-mix(in srgb, var(--violet) 25%, transparent); color: var(--text); }
 
 .result { display: block; width: 100%; background: #fff; padding: 0; overflow: hidden; }
 .result iframe { width: 1280px; border: 0; transform-origin: top left; background: #fff; }
@@ -104,38 +104,38 @@
 /* ---------- step 4: website link, tech chips, editable code ---------- */
 .panel-head .tabs { margin-left: auto; }
 .linkbar { display: flex; gap: 8px; margin-bottom: 12px; }
-.linkbar input { flex: 1; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(5, 6, 15, 0.6);
+.linkbar input { flex: 1; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 60%, transparent);
                  color: var(--text); font: inherit; outline: none; }
-.linkbar input:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(34, 228, 255, 0.12); }
-.linkbar button { padding: 0 18px; border-radius: 12px; border: none; font-weight: 700; color: #05060f;
+.linkbar input:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cyan) 12%, transparent); }
+.linkbar button { padding: 0 18px; border-radius: 12px; border: none; font-weight: 700; color: var(--bg);
                   background: linear-gradient(90deg, var(--cyan), var(--violet)); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .chip { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; padding: 3px 9px; border-radius: 99px;
         border: 1px solid var(--line); color: var(--muted); }
-.chip.hot { color: var(--pink); border-color: rgba(255, 79, 216, 0.45); box-shadow: 0 0 12px rgba(255, 79, 216, 0.15); }
+.chip.hot { color: var(--pink); border-color: color-mix(in srgb, var(--pink) 45%, transparent); box-shadow: 0 0 12px color-mix(in srgb, var(--pink) 15%, transparent); }
 textarea.code { resize: none; border: 1px solid var(--line); outline: none; width: 100%; }
 textarea.code:focus { border-color: var(--violet); }
 
 /* ---------- step 5: match score ---------- */
 .scorebar { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
-.score { font-weight: 700; font-size: 15px; padding: 4px 12px; border-radius: 99px; color: #05060f;
-         background: linear-gradient(90deg, var(--cyan), var(--violet)); box-shadow: 0 0 18px rgba(34, 228, 255, 0.35); }
+.score { font-weight: 700; font-size: 15px; padding: 4px 12px; border-radius: 99px; color: var(--bg);
+         background: linear-gradient(90deg, var(--cyan), var(--violet)); box-shadow: 0 0 18px color-mix(in srgb, var(--cyan) 35%, transparent); }
 .trail { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--cyan); }
 .scorebar .meta { margin: 0; }
 
 /* ---------- v0.2: neon action buttons ---------- */
 /* each button = dark glass + its own glowing gradient edge; it fills with colour on hover */
 .actions .generate {
-  --g: linear-gradient(90deg, #8b5cff, #ff4fd8);
+  --g: linear-gradient(90deg, var(--violet), var(--pink));
   position: relative; white-space: nowrap; padding: 11px 20px; font-size: 14px; font-weight: 700; letter-spacing: 0.3px;
   color: #fff; border: 1.5px solid transparent; animation: none;
-  background: linear-gradient(rgba(8, 9, 22, 0.92), rgba(8, 9, 22, 0.92)) padding-box, var(--g) border-box;
-  box-shadow: 0 0 22px -4px var(--c, #8b5cff); transition: 0.25s;
+  background: linear-gradient(color-mix(in srgb, var(--bg) 92%, #000), color-mix(in srgb, var(--bg) 92%, #000)) padding-box, var(--g) border-box;
+  box-shadow: 0 0 22px -4px var(--c, var(--violet)); transition: 0.25s;
 }
-.actions .generate:hover:not(:disabled) { background: var(--g) padding-box, var(--g) border-box; color: #05060f;
-  box-shadow: 0 0 34px 0 var(--c, #8b5cff); transform: translateY(-2px); }
-.actions .generate.ai   { --g: linear-gradient(90deg, #8b5cff, #ff4fd8); --c: #b06cff; }
-.actions .generate.snap { --g: linear-gradient(90deg, #22e4ff, #3dffb5); --c: #22e4ff; }
+.actions .generate:hover:not(:disabled) { background: var(--g) padding-box, var(--g) border-box; color: var(--bg);
+  box-shadow: 0 0 34px 0 var(--c, var(--violet)); transform: translateY(-2px); }
+.actions .generate.ai   { --g: linear-gradient(90deg, var(--violet), var(--pink)); --c: #b06cff; }
+.actions .generate.snap { --g: linear-gradient(90deg, var(--cyan), #3dffb5); --c: var(--cyan); }
 .actions .generate.live { --g: linear-gradient(90deg, #ffb13d, #ff4f7b); --c: #ff8a4f; }
 
 /* ---------- v0.2: HUD corners on every card ---------- */
@@ -146,11 +146,11 @@ textarea.code:focus { border-color: var(--violet); }
 /* ---------- v0.2: pipeline steps under the header ---------- */
 .pipeline { display: flex; gap: 8px; padding: 14px 32px 0; }
 .step { flex: 1; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 10px; font-size: 13px;
-        color: var(--muted); border: 1px solid var(--line); background: rgba(5, 6, 15, 0.4); position: relative; overflow: hidden; }
+        color: var(--muted); border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 40%, transparent); position: relative; overflow: hidden; }
 .step b { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--violet); }
 .step.done { color: var(--text); border-color: rgba(61, 255, 181, 0.35); }
 .step.done b { color: #3dffb5; }
-.step.now { color: var(--text); border-color: var(--cyan); box-shadow: 0 0 18px rgba(34, 228, 255, 0.2); }
+.step.now { color: var(--text); border-color: var(--cyan); box-shadow: 0 0 18px color-mix(in srgb, var(--cyan) 20%, transparent); }
 .step.now::after { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: 40%;
                    background: linear-gradient(90deg, transparent, var(--cyan), transparent); animation: sweep 1.8s linear infinite; }
 @keyframes sweep { from { left: -40%; } to { left: 100%; } }
@@ -160,8 +160,8 @@ textarea.code:focus { border-color: var(--violet); }
 /* ---------- v0.2: copy / download toolbar ---------- */
 .toolbar { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .toolbar button { padding: 7px 14px; border-radius: 10px; font-size: 13px; font-weight: 500; color: var(--text);
-                  background: rgba(139, 92, 255, 0.12); border: 1px solid rgba(139, 92, 255, 0.4); transition: 0.2s; }
-.toolbar button:hover { background: rgba(34, 228, 255, 0.15); border-color: var(--cyan); color: var(--cyan); box-shadow: 0 0 16px rgba(34, 228, 255, 0.25); }
+                  background: color-mix(in srgb, var(--violet) 12%, transparent); border: 1px solid color-mix(in srgb, var(--violet) 40%, transparent); transition: 0.2s; }
+.toolbar button:hover { background: color-mix(in srgb, var(--cyan) 15%, transparent); border-color: var(--cyan); color: var(--cyan); box-shadow: 0 0 16px color-mix(in srgb, var(--cyan) 25%, transparent); }
 .toolbar .size { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted); margin-left: auto; }
 .toast { font-size: 12.5px; color: #3dffb5; animation: pop 0.25s ease-out; }
 @keyframes pop { from { opacity: 0; transform: translateY(4px); } }
@@ -177,8 +177,8 @@ textarea.code:focus { border-color: var(--violet); }
 .score.live { background: linear-gradient(90deg, #ffb13d, #ff4f7b); box-shadow: 0 0 18px rgba(255, 120, 80, 0.4); }
 
 /* ---------- v0.3: choose sections of a long page ---------- */
-.pickbtn { cursor: pointer; background: rgba(34, 228, 255, 0.08); color: var(--cyan); border-color: rgba(34, 228, 255, 0.45); }
-.pickbtn:hover, .pickbtn.on { background: var(--cyan); color: #05060f; }
+.pickbtn { cursor: pointer; background: color-mix(in srgb, var(--cyan) 8%, transparent); color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 45%, transparent); }
+.pickbtn:hover, .pickbtn.on { background: var(--cyan); color: var(--bg); }
 .picker { display: block; overflow: auto; padding: 16px; max-height: 70vh; }
 .picker .empty { height: 100%; min-height: 400px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
 .pick-help { margin: 0 0 12px; font-size: 13.5px; color: var(--text); display: flex; gap: 12px; align-items: center; }
@@ -187,15 +187,15 @@ textarea.code:focus { border-color: var(--violet); }
 .thumb { padding: 0; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; background: #000; cursor: pointer;
          text-align: left; color: var(--muted); transition: 0.2s; position: relative; }
 .thumb img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; opacity: 0.75; transition: 0.2s; }
-.thumb span { display: block; padding: 6px 9px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(5, 6, 15, 0.9); }
+.thumb span { display: block; padding: 6px 9px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: color-mix(in srgb, var(--bg) 90%, transparent); }
 .thumb b { font-family: 'JetBrains Mono', monospace; color: var(--violet); margin-right: 4px; }
 .thumb:hover { border-color: var(--violet); }
 .thumb:hover img { opacity: 1; }
-.thumb.in { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(34, 228, 255, 0.25), 0 0 22px rgba(34, 228, 255, 0.25); color: var(--text); }
+.thumb.in { border-color: var(--cyan); box-shadow: 0 0 0 2px color-mix(in srgb, var(--cyan) 25%, transparent), 0 0 22px color-mix(in srgb, var(--cyan) 25%, transparent); color: var(--text); }
 .thumb.in img { opacity: 1; }
 .thumb.in b { color: var(--cyan); }
 .rangebadge { position: absolute; top: 14px; left: 14px; padding: 5px 12px; border-radius: 99px; font-size: 12px; font-weight: 600;
-              background: rgba(5, 6, 15, 0.8); color: var(--cyan); border: 1px solid rgba(34, 228, 255, 0.5); }
+              background: color-mix(in srgb, var(--bg) 80%, transparent); color: var(--cyan); border: 1px solid color-mix(in srgb, var(--cyan) 50%, transparent); }
 
 /* ======================= v0.4: simpler, smoother layout ======================= */
 /* pipeline steps are real buttons now */
@@ -211,21 +211,21 @@ button.step:hover { border-color: var(--violet); }
 
 /* segmented switch (Part / Page / Website and Exact / Live / AI) */
 .choices { margin-bottom: 12px; }
-.seg { display: flex; padding: 4px; gap: 4px; border-radius: 14px; border: 1px solid var(--line); background: rgba(5, 6, 15, 0.55); }
+.seg { display: flex; padding: 4px; gap: 4px; border-radius: 14px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 55%, transparent); }
 .seg button { flex: 1; padding: 9px 10px; border: none; border-radius: 10px; background: none; color: var(--muted);
               font-size: 14px; font-weight: 600; cursor: pointer; transition: 0.2s; }
-.seg button:hover:not(.on) { color: var(--text); background: rgba(139, 92, 255, 0.1); }
-.seg button.on { color: #05060f; background: linear-gradient(90deg, var(--cyan), var(--violet)); box-shadow: 0 0 18px rgba(34, 228, 255, 0.3); }
+.seg button:hover:not(.on) { color: var(--text); background: color-mix(in srgb, var(--violet) 10%, transparent); }
+.seg button.on { color: var(--bg); background: linear-gradient(90deg, var(--cyan), var(--violet)); box-shadow: 0 0 18px color-mix(in srgb, var(--cyan) 30%, transparent); }
 .seg.small { flex: 1; }
 .seg.small button { font-size: 13px; padding: 9px 6px; }
 
 /* ONE big clone button */
 .clonebar { display: flex; gap: 10px; align-items: stretch; }
-.clone { flex: 0 0 auto; padding: 12px 24px; border-radius: 14px; border: none; font-weight: 700; font-size: 15px; color: #05060f;
+.clone { flex: 0 0 auto; padding: 12px 24px; border-radius: 14px; border: none; font-weight: 700; font-size: 15px; color: var(--bg);
          background: linear-gradient(90deg, var(--cyan), var(--violet), var(--pink)); background-size: 200% 100%;
-         animation: shine 4s linear infinite; box-shadow: 0 0 28px rgba(139, 92, 255, 0.45); cursor: pointer; text-decoration: none;
+         animation: shine 4s linear infinite; box-shadow: 0 0 28px color-mix(in srgb, var(--violet) 45%, transparent); cursor: pointer; text-decoration: none;
          display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; transition: 0.2s; }
-.clone:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 0 40px rgba(34, 228, 255, 0.6); }
+.clone:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 0 40px color-mix(in srgb, var(--cyan) 60%, transparent); }
 .clone:disabled { opacity: 0.5; cursor: not-allowed; animation: none; }
 .clonebar .clone:only-child { flex: 1; }
 
@@ -233,7 +233,7 @@ button.step:hover { border-color: var(--violet); }
 .more { margin-left: 8px; padding: 5px 12px; border-radius: 99px; border: 1px solid var(--line); background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
 .more:hover, .more.on { color: var(--cyan); border-color: var(--cyan); }
 .drawer { position: absolute; inset: 0 0 64px 0; z-index: 5; overflow: auto; padding: 18px; border-radius: 18px;
-          background: rgba(8, 9, 22, 0.97); border: 1px solid rgba(34, 228, 255, 0.35); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+          background: color-mix(in srgb, var(--bg) 97%, #000); border: 1px solid color-mix(in srgb, var(--cyan) 35%, transparent); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
           animation: slide 0.25s ease-out; }
 @keyframes slide { from { opacity: 0; transform: translateY(10px); } }
 .drawer-head { display: flex; align-items: center; margin-bottom: 10px; }
@@ -252,11 +252,11 @@ button.step:hover { border-color: var(--violet); }
 .pagerow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 6px; border-radius: 10px;
            border: 1px solid var(--line); cursor: pointer; transition: 0.2s; }
 .pagerow:hover { border-color: var(--violet); }
-.pagerow.on { border-color: rgba(34, 228, 255, 0.55); background: rgba(34, 228, 255, 0.06); }
+.pagerow.on { border-color: color-mix(in srgb, var(--cyan) 55%, transparent); background: color-mix(in srgb, var(--cyan) 6%, transparent); }
 .pagerow input { accent-color: var(--cyan); width: 16px; height: 16px; }
 .pname { font-weight: 600; font-size: 14px; }
 .ppath { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--muted); }
-.pmenu { margin-left: auto; font-size: 10.5px; padding: 2px 8px; border-radius: 99px; color: var(--violet); border: 1px solid rgba(139, 92, 255, 0.4); }
+.pmenu { margin-left: auto; font-size: 10.5px; padding: 2px 8px; border-radius: 99px; color: var(--violet); border: 1px solid color-mix(in srgb, var(--violet) 40%, transparent); }
 .picker { max-height: 54vh; }
 
 /* website zip done */
@@ -268,6 +268,15 @@ button.step:hover { border-color: var(--violet); }
 /* laptop / phone preview */
 .tabs.devices { margin-left: 8px; }
 .result .device { height: 100%; overflow: hidden; }
-.result.phone { display: flex; justify-content: center; background: radial-gradient(circle at center, rgba(139, 92, 255, 0.12), transparent 70%), var(--panel); padding: 14px 0; }
+.result.phone { display: flex; justify-content: center; background: radial-gradient(circle at center, color-mix(in srgb, var(--violet) 12%, transparent), transparent 70%), var(--panel); padding: 14px 0; }
 .result.phone .device { border-radius: 26px; border: 6px solid #1b1d33; box-shadow: 0 0 0 1px var(--line), 0 20px 50px rgba(0, 0, 0, 0.6); background: #fff; }
 /* (the iframe width comes from ScaledPreview: 1280 for laptop, 390 for phone) */
+
+/* ---------- v0.5: theme picker (top right) ---------- */
+.themes { display: flex; gap: 7px; align-items: center; padding: 5px 8px; border: 1px solid var(--line); border-radius: 99px;
+          background: color-mix(in srgb, var(--bg) 60%, transparent); }
+.themes button { width: 18px; height: 18px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0;
+                 transition: transform 0.2s, box-shadow 0.2s; }
+.themes button:hover { transform: scale(1.2); }
+.themes button.on { border-color: var(--text); box-shadow: 0 0 12px var(--cyan); }
+body, .panel, .frame, button, .step { transition: background-color 0.4s, border-color 0.4s, color 0.4s; }
