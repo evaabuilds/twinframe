@@ -90,7 +90,10 @@ const METHODS = [
 
 // Small helper: POST some JSON to our backend and get JSON back (or a clear error).
 async function api(path, payload) {
-  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+  // SAFETY: never wait forever. If the server is stuck (or was restarted), give up after 2 minutes
+  // and show an error, instead of a spinner that never ends.
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(120000) })
+    .catch((err) => { throw new Error(err.name === 'TimeoutError' ? 'This took too long. Press Clone again.' : 'Could not reach the Twinframe server. Is "npm run dev" still running?') })
   const data = await res.json()
   if (!res.ok) throw new Error(data.error)
   return data
@@ -295,7 +298,9 @@ function App() {
       // SPEED: usually this was already started in the background right after the screens finished
       const ready = early.current.url === captured.url && early.current.page
       if (ready) early.current.page = null // a saved page can be used once (edits change it)
-      snap = await (ready || api('/api/snapshot-page', { url: captured.url }))
+      const fresh = () => api('/api/snapshot-page', { url: captured.url })
+      // if the background job failed (for example the server restarted), simply do it again now
+      snap = await (ready ? ready.catch(fresh) : fresh())
     }
     setHtml(snap.snapshotHtml)
     let score = snap.score
