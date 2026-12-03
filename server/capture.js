@@ -43,6 +43,34 @@ export async function captureUrl(url) {
         headings: pick('h1,h2,h3', 12),
         buttons: pick('button,a[role=button],.btn,[class*=button]', 10),
         links: pick('nav a', 12),
+        layout: (() => {
+          // A "map" of what is visible in the first screen: where each piece is, its colours and text size.
+          const out = []
+          const rgb = (c) => { const m = c.match(/\d+(\.\d+)?/g); if (!m || (m[3] !== undefined && +m[3] === 0)) return null; return '#' + m.slice(0, 3).map((n) => (+n).toString(16).padStart(2, '0')).join('') }
+          for (const el of document.querySelectorAll('body *')) {
+            if (out.length >= 45) break
+            const r = el.getBoundingClientRect()
+            if (r.width < 8 || r.height < 8 || r.top > 800 || r.bottom < 0 || r.left > 1280) continue
+            const cs = getComputedStyle(el)
+            if (cs.visibility === 'hidden' || +cs.opacity === 0 || cs.display === 'none') continue
+            const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join(' ').trim()
+            const bg = rgb(cs.backgroundColor)
+            const isImg = el.tagName === 'IMG' || el.tagName === 'svg' || el.tagName === 'CANVAS' || el.tagName === 'VIDEO'
+            const isBox = bg && r.width * r.height > 2500
+            const isBtn = ['BUTTON', 'A', 'INPUT'].includes(el.tagName)
+            if (!own && !(isImg && r.width > 60)) continue // only text and bigger pictures: short and clear for the AI
+            const bits = [`${el.tagName.toLowerCase()} @(${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)})`]
+            if (own) bits.push(`text="${own.slice(0, 80)}"`, `color=${rgb(cs.color)}`, `size=${cs.fontSize}`, `weight=${cs.fontWeight}`)
+            if (bg) bits.push(`bg=${bg}`)
+            if (parseFloat(cs.borderRadius) > 0) bits.push(`radius=${cs.borderRadius}`)
+            if (cs.borderStyle !== 'none' && parseFloat(cs.borderWidth) > 0) bits.push(`border=${cs.borderWidth} ${rgb(cs.borderColor)}`)
+            if (el.tagName === 'IMG' && el.currentSrc) bits.push(`src=${el.currentSrc.slice(0, 160)}`)
+            if (el.tagName === 'INPUT' && el.placeholder) bits.push(`placeholder="${el.placeholder}"`)
+            out.push(bits.join(' '))
+          }
+          return out
+        })(),
+        pageBg: getComputedStyle(document.body).backgroundColor,
       }
     }, LIBRARIES.map((l) => ({ name: l.name, test: l.test.source, global: l.global })))
 
@@ -62,5 +90,9 @@ export function describeFacts(f) {
   if (f.headings.length) lines.push(`Headings: ${f.headings.join(' | ')}`)
   if (f.links.length) lines.push(`Menu links: ${f.links.join(' | ')}`)
   if (f.buttons.length) lines.push(`Buttons: ${f.buttons.join(' | ')}`)
+  if (f.pageBg) lines.push(`Page background: ${f.pageBg}`)
+  // Tested 2026-12-03: the measured layout list made the free 'lite' AI models score LOWER (too much to read),
+  // so we keep it out of the prompt for now. f.layout is still collected for a future, smarter model.
+  // if (f.layout?.length) lines.push(`Exact layout of the first screen (x,y width x height in px, measured at 1280x800). Follow these positions, sizes, colours and texts closely:\n${f.layout.join('\n')}`)
   return lines.join('\n')
 }

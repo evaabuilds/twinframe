@@ -39,6 +39,8 @@ function App() {
   const [html, setHtml] = useState('') // the code the AI wrote
   const [error, setError] = useState('')
   const [model, setModel] = useState('')
+  const [scores, setScores] = useState([]) // match score after each round, e.g. [58, 71, 76]
+  const [step, setStep] = useState('') // what the AI is doing right now
   const [view, setView] = useState('preview') // preview | code
   const [mode, setMode] = useState('shot') // shot | link
   const [url, setUrl] = useState('')
@@ -53,6 +55,7 @@ function App() {
     setCaptured(null)
     setStatus('idle')
     setHtml('')
+    setScores([])
   }
 
   function clearAll() {
@@ -61,6 +64,7 @@ function App() {
     setCaptured(null)
     setStatus('idle')
     setHtml('')
+    setScores([])
   }
 
   // Read the file as Base64 text, because the AI API wants the image as text.
@@ -78,6 +82,7 @@ function App() {
     setStatus('capturing')
     setError('')
     setHtml('')
+    setScores([])
     try {
       const res = await fetch('/api/capture', {
         method: 'POST',
@@ -96,23 +101,48 @@ function App() {
     }
   }
 
-  // Send the screenshot (and, for links, what we learned about the site) to the backend, which asks Gemini.
+  // Small helper: POST some JSON to our backend and get JSON back (or a clear error).
+  async function api(path, payload) {
+    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error)
+    return data
+  }
+
+  // The full loop: write code -> check how close it is -> let the AI fix the differences -> keep the best.
   async function generate() {
     setStatus('working')
     setError('')
+    setScores([])
     try {
-      const payload = captured
+      const source = captured
         ? { imageBase64: captured.imageBase64, mimeType: captured.mimeType, pageInfo: captured.pageInfo }
         : { imageBase64: await toBase64(file), mimeType: file.type }
-      const res = await fetch('/api/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error)
-      setHtml(data.html)
-      setModel(data.model)
+
+      setStep('Writing the first version…')
+      let best = await api('/api/generate', source)
+      setStep('Checking how close it looks…')
+      let check = await api('/api/score', { html: best.html, ...source })
+      best.score = check.score
+      const history = [check.score]
+      setScores([...history])
+      setHtml(best.html)
+      setModel(best.model)
+
+      for (let round = 1; round <= 2; round++) {
+        setStep(`Round ${round}: fixing the differences…`)
+        const better = await api('/api/improve', { ...source, html: best.html, renderedBase64: check.renderedBase64 })
+        setStep(`Round ${round}: checking again…`)
+        const newCheck = await api('/api/score', { html: better.html, ...source })
+        history.push(newCheck.score)
+        setScores([...history])
+        if (newCheck.score >= best.score) { // only keep it if it really got closer
+          best = { ...better, score: newCheck.score }
+          check = newCheck
+          setHtml(best.html)
+          setModel(best.model)
+        }
+      }
       setView('preview')
       setStatus('done')
     } catch (err) {
@@ -211,7 +241,7 @@ function App() {
               </div>
             )}
           </div>
-          {status === 'done' ? (
+          {status === 'done' || (status === 'working' && html) ? (
             view === 'preview' ? (
               <ScaledPreview html={previewHtml} />
             ) : (
@@ -221,12 +251,18 @@ function App() {
           ) : (
             <div className="frame empty">
               <div className={status === 'working' ? 'orbit fast' : 'orbit'} aria-hidden="true"><span /></div>
-              {status === 'working' && <span>Gemini is writing your code…</span>}
+              {status === 'working' && <span>{step}</span>}
               {status === 'error' && <span className="err">Something went wrong: {error}</span>}
               {status === 'idle' && <span>Your generated page will appear here.</span>}
             </div>
           )}
-          {status === 'done' && <p className="meta">Made by {model} · edit it in the Code tab</p>}
+          {scores.length > 0 && (
+            <div className="scorebar">
+              <span className="score">{Math.max(...scores)}% match</span>
+              <span className="trail">{scores.join('% → ')}%</span>
+              {status === 'working' ? <span className="meta">{step}</span> : <span className="meta">Made by {model} · edit it in the Code tab</span>}
+            </div>
+          )}
         </section>
       </main>
     </div>

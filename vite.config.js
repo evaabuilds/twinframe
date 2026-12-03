@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
-import { generateFromScreenshot } from './server/gemini.js'
+import { generateFromScreenshot, improveCode } from './server/gemini.js'
+import { renderAndScore } from './server/score.js'
 import { captureUrl, describeFacts } from './server/capture.js'
 
 // A tiny "backend" living inside the dev server.
@@ -26,20 +27,25 @@ function twinframeApi(apiKey) {
         }
       })
 
-      server.middlewares.use('/api/generate', async (req, res) => {
-        if (req.method !== 'POST') { res.statusCode = 405; return res.end() }
-        let body = ''
-        for await (const chunk of req) body += chunk
-        res.setHeader('Content-Type', 'application/json')
-        try {
-          if (!apiKey) throw new Error('GEMINI_API_KEY is missing in .env.local')
-          const result = await generateFromScreenshot(JSON.parse(body), apiKey)
-          res.end(JSON.stringify(result))
-        } catch (err) {
-          res.statusCode = 500
-          res.end(JSON.stringify({ error: err.message }))
-        }
-      })
+      // One helper for all our JSON routes: read the body, run the job, send back JSON (or the error).
+      const route = (path, job) =>
+        server.middlewares.use(path, async (req, res) => {
+          if (req.method !== 'POST') { res.statusCode = 405; return res.end() }
+          let body = ''
+          for await (const chunk of req) body += chunk
+          res.setHeader('Content-Type', 'application/json')
+          try {
+            res.end(JSON.stringify(await job(JSON.parse(body))))
+          } catch (err) {
+            res.statusCode = 500
+            res.end(JSON.stringify({ error: err.message }))
+          }
+        })
+      const needKey = () => { if (!apiKey) throw new Error('GEMINI_API_KEY is missing in .env.local') }
+
+      route('/api/generate', (input) => { needKey(); return generateFromScreenshot(input, apiKey) })
+      route('/api/improve', (input) => { needKey(); return improveCode(input, apiKey) })
+      route('/api/score', (input) => renderAndScore(input))
     },
   }
 }

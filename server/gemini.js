@@ -2,7 +2,8 @@
 // so the API key never reaches the browser.
 
 // Free models to try, best first. If one is busy (503), we try the next.
-const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest']
+// Smarter models first; the lighter ones are the backup when Google is busy.
+const MODELS = ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest']
 
 const PROMPT = `You are an expert front-end developer.
 Recreate the web page in this screenshot as ONE complete HTML file.
@@ -33,6 +34,28 @@ Use the real headings, menu links and button texts listed above. Make it interac
 }
 
 export async function generateFromScreenshot({ imageBase64, mimeType, pageInfo }, apiKey) {
+  return askGemini([{ inline_data: { mime_type: mimeType, data: imageBase64 } }, { text: PROMPT + extraFor(pageInfo) }], apiKey)
+}
+
+const IMPROVE = `You are an expert front-end developer fixing your own work.
+IMAGE 1 is the TARGET design. IMAGE 2 is how your current HTML (below) actually looks in a 1280x800 browser.
+Compare them carefully: layout, positions, sizes, spacing, colours, backgrounds, fonts, text, missing or extra parts.
+Fix every difference you can see so the result looks like IMAGE 1. Keep what is already right.
+Return ONLY the complete fixed HTML file, starting with <!DOCTYPE html>.
+
+CURRENT HTML:
+`
+
+export async function improveCode({ html, imageBase64, mimeType, renderedBase64, pageInfo }, apiKey) {
+  return askGemini([
+    { inline_data: { mime_type: mimeType, data: imageBase64 } },
+    { inline_data: { mime_type: 'image/jpeg', data: renderedBase64 } },
+    { text: IMPROVE + html + extraFor(pageInfo) },
+  ], apiKey)
+}
+
+// Ask Gemini, trying the next model when one is busy.
+async function askGemini(parts, apiKey) {
   let lastError = 'No model answered'
   for (const model of MODELS) {
     const res = await fetch(
@@ -41,7 +64,7 @@ export async function generateFromScreenshot({ imageBase64, mimeType, pageInfo }
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({
-          contents: [{ parts: [{ inline_data: { mime_type: mimeType, data: imageBase64 } }, { text: PROMPT + extraFor(pageInfo) }] }],
+          contents: [{ parts }],
         }),
       },
     )
@@ -51,7 +74,7 @@ export async function generateFromScreenshot({ imageBase64, mimeType, pageInfo }
       return { html: cleanHtml(text), model }
     }
     lastError = `${model}: ${res.status}`
-    if (res.status !== 503 && res.status !== 429) break // a real error, not "busy": stop trying
+    if (![429, 500, 503, 404].includes(res.status)) break // a real error, not "busy": stop trying
   }
   throw new Error(lastError)
 }
