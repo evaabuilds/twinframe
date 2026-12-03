@@ -3,6 +3,7 @@ import { defineConfig, loadEnv } from 'vite'
 import { generateFromScreenshot, improveCode } from './server/gemini.js'
 import { renderAndScore } from './server/score.js'
 import { captureUrl, describeFacts, withBackdrop } from './server/capture.js'
+import { startLiveServer, setLiveSite, setLiveHtml, getLiveHtml } from './server/live.js'
 
 // A tiny "backend" living inside the dev server.
 // The browser sends the screenshot to /api/generate, this code adds the secret key
@@ -55,6 +56,11 @@ function twinframeApi(apiKey) {
       route('/api/generate', (input) => { needKey(); return generateFromScreenshot(input, apiKey) })
       route('/api/improve', (input) => { needKey(); return improveCode(input, apiKey) })
       route('/api/score', (input) => renderAndScore(input))
+
+      // LIVE clone: point the mirror (port 5174) at the website, send back its address + HTML
+      startLiveServer()
+      route('/api/live', async ({ url }) => { const liveUrl = setLiveSite(url); return { liveUrl, html: await getLiveHtml() } })
+      route('/api/live-html', ({ html }) => { setLiveHtml(html); return { ok: true } })
     },
   }
 }

@@ -13,7 +13,7 @@ function Logo() {
 
 // Shows the AI's page at a real desktop size (1280px wide), then shrinks it to fit the box,
 // so it looks like the original screenshot instead of a squeezed phone-size page.
-function ScaledPreview({ html }) {
+function ScaledPreview({ html, src }) {
   const boxRef = useRef(null)
   const [scale, setScale] = useState(0.5)
   useEffect(() => {
@@ -24,9 +24,15 @@ function ScaledPreview({ html }) {
   }, [])
   return (
     <div className="frame result" ref={boxRef}>
-      {/* sandbox = a safe box: the AI's code can run, but it cannot touch our app or your data */}
-      <iframe title="Generated page" sandbox="allow-scripts" srcDoc={html}
-              style={{ transform: `scale(${scale})`, height: `${100 / scale}%` }} />
+      {src ? (
+        // LIVE: the real website through our mirror on port 5174 (a different "origin", so it still can't touch our app)
+        <iframe title="Live website" src={src} sandbox="allow-scripts allow-same-origin allow-forms"
+                style={{ transform: `scale(${scale})`, height: `${100 / scale}%` }} />
+      ) : (
+        // sandbox = a safe box: the AI's code can run, but it cannot touch our app or your data
+        <iframe title="Generated page" sandbox="allow-scripts" srcDoc={html}
+                style={{ transform: `scale(${scale})`, height: `${100 / scale}%` }} />
+      )}
     </div>
   )
 }
@@ -45,6 +51,7 @@ function App() {
   const [mode, setMode] = useState('shot') // shot | link
   const [url, setUrl] = useState('')
   const [captured, setCaptured] = useState(null) // { imageBase64, mimeType, pageInfo, facts } from a link
+  const [live, setLive] = useState(null) // { url, reload } when the real site runs live in the preview
   const previewHtml = useDeferredValue(html) // while you type in the code, the preview catches up smoothly
 
   // Turn a picked/dropped/pasted file into something the page can show.
@@ -53,6 +60,7 @@ function App() {
     setImage(URL.createObjectURL(newFile))
     setFile(newFile)
     setCaptured(null)
+    setLive(null)
     setStatus('idle')
     setHtml('')
     setScores([])
@@ -91,7 +99,8 @@ function App() {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
-      setCaptured(data)
+      setCaptured({ ...data, url: url.trim() })
+      setLive(null)
       setFile(null)
       setImage(`data:${data.mimeType};base64,${data.imageBase64}`)
       setStatus('idle')
@@ -111,6 +120,7 @@ function App() {
 
   // The full loop: write code -> check how close it is -> let the AI fix the differences -> keep the best.
   async function generate() {
+    setLive(null)
     setStatus('working')
     setError('')
     setScores([])
@@ -151,8 +161,39 @@ function App() {
     }
   }
 
+  // LIVE clone: the real website runs in the preview with its own JavaScript, so 3D, scrolling
+  // and animations keep working. You can still edit its HTML in the Code tab.
+  async function showLive() {
+    setStatus('working')
+    setError('')
+    setScores([])
+    try {
+      setStep('Starting the live mirror…')
+      const data = await api('/api/live', { url: captured.url })
+      setHtml(data.html)
+      setLive({ url: data.liveUrl, reload: 0 })
+      setModel('the real website, running live')
+      setView('preview')
+      setStatus('done')
+    } catch (err) {
+      setError(err.message)
+      setStatus('error')
+    }
+  }
+
+  // When you edit the code in live mode, send it to the mirror (after you stop typing) and reload.
+  useEffect(() => {
+    if (!live || status !== 'done') return
+    const timer = setTimeout(async () => {
+      await api('/api/live-html', { html })
+      setLive((l) => (l ? { ...l, reload: l.reload + 1 } : l))
+    }, 900)
+    return () => clearTimeout(timer)
+  }, [html]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Exact snapshot: use the website's real HTML (saved by the robot), then measure how close it is.
   async function showExactSnapshot() {
+    setLive(null)
     setStatus('working')
     setError('')
     setScores([])
@@ -233,7 +274,10 @@ function App() {
                   {status === 'working' ? 'Working…' : '✦ AI rebuild'}
                 </button>
                 {captured && (
-                  <button className="generate alt" onClick={showExactSnapshot} disabled={status === 'working'}>⧉ Exact snapshot</button>
+                  <>
+                    <button className="generate alt" onClick={showExactSnapshot} disabled={status === 'working'}>⧉ Exact snapshot</button>
+                    <button className="generate alt live" onClick={showLive} disabled={status === 'working'}>▶ Live clone</button>
+                  </>
                 )}
               </div>
             </div>
@@ -267,7 +311,7 @@ function App() {
           </div>
           {status === 'done' || (status === 'working' && html) ? (
             view === 'preview' ? (
-              <ScaledPreview html={previewHtml} />
+              live ? <ScaledPreview key={live.reload} src={live.url} /> : <ScaledPreview html={previewHtml} />
             ) : (
               // You can edit the AI's code here. The Preview tab shows your changes.
               <textarea className="frame code" spellCheck="false" value={html} onChange={(e) => setHtml(e.target.value)} />
@@ -278,6 +322,12 @@ function App() {
               {status === 'working' && <span>{step}</span>}
               {status === 'error' && <span className="err">Something went wrong: {error}</span>}
               {status === 'idle' && <span>Your generated page will appear here.</span>}
+            </div>
+          )}
+          {live && status === 'done' && (
+            <div className="scorebar">
+              <span className="score">● LIVE</span>
+              <span className="meta">The real website running inside Twinframe · scroll, hover, click · edit it in the Code tab</span>
             </div>
           )}
           {scores.length > 0 && (

@@ -125,3 +125,8 @@ textarea.code:focus { border-color: var(--violet); }
 
 .generate.alt { background: rgba(5, 6, 15, 0.8); color: var(--cyan); border: 1px solid var(--cyan); animation: none;
                 box-shadow: 0 0 22px rgba(34, 228, 255, 0.3); }
+
+/* Live clone button: a pink outline, so it stands apart from the other two */
+.generate.alt.live { border-color: var(--pink); color: var(--pink); }
+/* three buttons side by side: keep each label on one line */
+.actions .generate { white-space: nowrap; padding-left: 18px; padding-right: 18px; }
