@@ -151,6 +151,25 @@ function App() {
     }
   }
 
+  // Exact snapshot: use the website's real HTML (saved by the robot), then measure how close it is.
+  async function showExactSnapshot() {
+    setStatus('working')
+    setError('')
+    setScores([])
+    try {
+      setStep('Loading the exact snapshot…')
+      setHtml(captured.snapshotHtml)
+      const check = await api('/api/score', { html: captured.snapshotHtml, imageBase64: captured.imageBase64, mimeType: captured.mimeType })
+      setScores([check.score])
+      setModel('the real page (exact snapshot)')
+      setView('preview')
+      setStatus('done')
+    } catch (err) {
+      setError(err.message)
+      setStatus('error')
+    }
+  }
+
   // Ctrl+V anywhere on the page pastes a screenshot.
   useEffect(() => {
     function onPaste(event) {
@@ -209,9 +228,14 @@ function App() {
               <img src={image} alt="Your screenshot" />
               {status === 'working' && <div className="scan" aria-hidden="true" />}
               <button className="ghost" onClick={clearAll}>Remove</button>
-              <button className="generate" onClick={generate} disabled={status === 'working'}>
-                {status === 'working' ? 'Reading your screenshot…' : status === 'done' ? 'Generate again' : '✦ Generate code'}
-              </button>
+              <div className="actions">
+                <button className="generate" onClick={generate} disabled={status === 'working'}>
+                  {status === 'working' ? 'Working…' : '✦ AI rebuild'}
+                </button>
+                {captured && (
+                  <button className="generate alt" onClick={showExactSnapshot} disabled={status === 'working'}>⧉ Exact snapshot</button>
+                )}
+              </div>
             </div>
           ) : (
             <label

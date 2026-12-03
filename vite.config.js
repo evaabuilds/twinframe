@@ -52,5 +52,6 @@ function twinframeApi(apiKey) {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '') // reads .env.local (without the VITE_ prefix rule)
+  if (env.MIMO_API_KEY) process.env.MIMO_API_KEY = env.MIMO_API_KEY // optional paid model, see server/gemini.js
   return { plugins: [react(), twinframeApi(env.GEMINI_API_KEY)] }
 })

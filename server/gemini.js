@@ -54,8 +54,35 @@ export async function improveCode({ html, imageBase64, mimeType, renderedBase64,
   ], apiKey)
 }
 
-// Ask Gemini, trying the next model when one is busy.
+// Xiaomi MiMo (paid, pay-as-you-go). Used FIRST when MIMO_API_KEY is in .env.local.
+// It speaks the "OpenAI style" API, so images go in as image_url parts.
+const MIMO_MODELS = ['mimo-v2.6-pro', 'mimo-v2.6-flash']
+async function askMimo(parts, key) {
+  const content = parts.map((p) => (p.inline_data
+    ? { type: 'image_url', image_url: { url: `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` } }
+    : { type: 'text', text: p.text }))
+  let lastError = 'MiMo did not answer'
+  for (const model of MIMO_MODELS) {
+    const res = await fetch('https://api.xiaomimimo.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model, messages: [{ role: 'user', content }], thinking: { type: 'disabled' }, max_tokens: 16000 }),
+    })
+    if (res.ok) {
+      const data = await res.json()
+      return { html: cleanHtml(data.choices?.[0]?.message?.content || ''), model }
+    }
+    lastError = `${model}: ${res.status} ${(await res.text()).slice(0, 120)}`
+  }
+  throw new Error(lastError)
+}
+
+// Ask the AI: MiMo first if you added its key, otherwise (or if it fails) the free Gemini models.
 async function askGemini(parts, apiKey) {
+  const mimoKey = process.env.MIMO_API_KEY
+  if (mimoKey) {
+    try { return await askMimo(parts, mimoKey) } catch (err) { console.warn('[twinframe] MiMo failed, using Gemini:', err.message) }
+  }
   let lastError = 'No model answered'
   for (const model of MODELS) {
     const res = await fetch(

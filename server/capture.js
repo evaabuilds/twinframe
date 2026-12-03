@@ -74,10 +74,49 @@ export async function captureUrl(url) {
       }
     }, LIBRARIES.map((l) => ({ name: l.name, test: l.test.source, global: l.global })))
 
-    return { imageBase64: shot, mimeType: 'image/jpeg', facts }
+    const snapshotHtml = await takeSnapshot(page)
+    return { imageBase64: shot, mimeType: 'image/jpeg', facts, snapshotHtml }
   } finally {
     await browser.close()
   }
+}
+
+// EXACT SNAPSHOT: save the page's real, already-drawn HTML (like the browser's "Save page as"),
+// made safe and self-contained enough to show and edit:
+//  - scripts removed (they often break outside their own website, and we don't want to run unknown code)
+//  - a <base> tag so images, fonts and CSS still load from the original site
+//  - <canvas> 3D can't be saved as code, so we freeze each canvas as a picture
+async function takeSnapshot(page) {
+  return page.evaluate(() => {
+    // freeze canvases (3D / animations) into images before we copy the page
+    for (const c of document.querySelectorAll('canvas')) {
+      try {
+        const img = document.createElement('img')
+        img.src = c.toDataURL('image/png')
+        img.style.cssText = getComputedStyle(c).cssText || ''
+        img.style.width = c.clientWidth + 'px'
+        img.style.height = c.clientHeight + 'px'
+        c.replaceWith(img)
+      } catch { /* some canvases refuse to be copied, leave them */ }
+    }
+    const doc = document.documentElement.cloneNode(true)
+    doc.querySelectorAll('script, noscript, link[rel=preload], link[rel=modulepreload], link[rel=prefetch]').forEach((e) => e.remove())
+    // remove inline event handlers like onclick="..."
+    doc.querySelectorAll('*').forEach((el) => [...el.attributes].forEach((a) => { if (/^on/i.test(a.name)) el.removeAttribute(a.name) }))
+    // make every link and picture address complete (https://site.com/img.png instead of /img.png)
+    for (const [sel, attr] of [['img', 'src'], ['source', 'srcset'], ['img', 'srcset'], ['link', 'href'], ['a', 'href'], ['video', 'poster']]) {
+      doc.querySelectorAll(`${sel}[${attr}]`).forEach((el) => {
+        const v = el.getAttribute(attr)
+        if (attr === 'srcset') el.setAttribute(attr, v.split(',').map((part) => { const [u, ...rest] = part.trim().split(/\s+/); try { return [new URL(u, location.href).href, ...rest].join(' ') } catch { return part } }).join(', '))
+        else { try { el.setAttribute(attr, new URL(v, location.href).href) } catch { /* keep as is */ } }
+      })
+    }
+    const head = doc.querySelector('head')
+    const base = document.createElement('base')
+    base.href = location.href
+    head.prepend(base)
+    return '<!DOCTYPE html>\n' + doc.outerHTML
+  })
 }
 
 // Turn the facts into plain sentences for the AI.
