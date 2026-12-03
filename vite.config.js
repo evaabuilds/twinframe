@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { generateFromScreenshot } from './server/gemini.js'
+import { captureUrl, describeFacts } from './server/capture.js'
 
 // A tiny "backend" living inside the dev server.
 // The browser sends the screenshot to /api/generate, this code adds the secret key
@@ -9,6 +10,22 @@ function twinframeApi(apiKey) {
   return {
     name: 'twinframe-api',
     configureServer(server) {
+      // Website link -> robot browser opens it -> screenshot + what tech it uses
+      server.middlewares.use('/api/capture', async (req, res) => {
+        if (req.method !== 'POST') { res.statusCode = 405; return res.end() }
+        let body = ''
+        for await (const chunk of req) body += chunk
+        res.setHeader('Content-Type', 'application/json')
+        try {
+          const { url } = JSON.parse(body)
+          const result = await captureUrl(url)
+          res.end(JSON.stringify({ ...result, pageInfo: describeFacts(result.facts) }))
+        } catch (err) {
+          res.statusCode = 500
+          res.end(JSON.stringify({ error: err.message }))
+        }
+      })
+
       server.middlewares.use('/api/generate', async (req, res) => {
         if (req.method !== 'POST') { res.statusCode = 405; return res.end() }
         let body = ''

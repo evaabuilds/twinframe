@@ -17,7 +17,22 @@ function cleanHtml(text) {
   return text.replace(/^\s*```(?:html)?\s*/i, '').replace(/\s*```\s*$/, '').trim()
 }
 
-export async function generateFromScreenshot({ imageBase64, mimeType }, apiKey) {
+// Extra instructions when we know more about the live website (from a link).
+function extraFor(pageInfo) {
+  if (!pageInfo) return ''
+  return `
+
+What we found on the LIVE website (use it, the screenshot only shows one moment):
+${pageInfo}
+
+If the site uses 3D / WebGL / three.js, recreate a SIMILAR animated 3D scene with three.js, loaded like this:
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js"}}</script>
+<script type="module">import * as THREE from 'three'; /* your scene, animated with requestAnimationFrame, resizes with the window */</script>
+If it uses animation libraries (GSAP etc.), add similar animations (CSS or GSAP from a CDN).
+Use the real headings, menu links and button texts listed above. Make it interactive where the original is.`
+}
+
+export async function generateFromScreenshot({ imageBase64, mimeType, pageInfo }, apiKey) {
   let lastError = 'No model answered'
   for (const model of MODELS) {
     const res = await fetch(
@@ -26,7 +41,7 @@ export async function generateFromScreenshot({ imageBase64, mimeType }, apiKey) 
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({
-          contents: [{ parts: [{ inline_data: { mime_type: mimeType, data: imageBase64 } }, { text: PROMPT }] }],
+          contents: [{ parts: [{ inline_data: { mime_type: mimeType, data: imageBase64 } }, { text: PROMPT + extraFor(pageInfo) }] }],
         }),
       },
     )

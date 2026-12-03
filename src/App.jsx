@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import './App.css'
 
 // The Twinframe logo: two overlapping frames (the screenshot and its code twin).
@@ -40,12 +40,17 @@ function App() {
   const [error, setError] = useState('')
   const [model, setModel] = useState('')
   const [view, setView] = useState('preview') // preview | code
+  const [mode, setMode] = useState('shot') // shot | link
+  const [url, setUrl] = useState('')
+  const [captured, setCaptured] = useState(null) // { imageBase64, mimeType, pageInfo, facts } from a link
+  const previewHtml = useDeferredValue(html) // while you type in the code, the preview catches up smoothly
 
   // Turn a picked/dropped/pasted file into something the page can show.
   function loadFile(newFile) {
     if (!newFile || !newFile.type.startsWith('image/')) return
     setImage(URL.createObjectURL(newFile))
     setFile(newFile)
+    setCaptured(null)
     setStatus('idle')
     setHtml('')
   }
@@ -53,6 +58,7 @@ function App() {
   function clearAll() {
     setImage(null)
     setFile(null)
+    setCaptured(null)
     setStatus('idle')
     setHtml('')
   }
@@ -66,16 +72,42 @@ function App() {
     })
   }
 
-  // Send the screenshot to our small backend, which asks Gemini for the code.
+  // Website link: our backend opens it in a robot browser and sends back a screenshot + facts.
+  async function openLink(event) {
+    event.preventDefault()
+    setStatus('capturing')
+    setError('')
+    setHtml('')
+    try {
+      const res = await fetch('/api/capture', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url.trim() }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+      setCaptured(data)
+      setFile(null)
+      setImage(`data:${data.mimeType};base64,${data.imageBase64}`)
+      setStatus('idle')
+    } catch (err) {
+      setError(err.message)
+      setStatus('error')
+    }
+  }
+
+  // Send the screenshot (and, for links, what we learned about the site) to the backend, which asks Gemini.
   async function generate() {
     setStatus('working')
     setError('')
     try {
-      const imageBase64 = await toBase64(file)
+      const payload = captured
+        ? { imageBase64: captured.imageBase64, mimeType: captured.mimeType, pageInfo: captured.pageInfo }
+        : { imageBase64: await toBase64(file), mimeType: file.type }
       const res = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageBase64, mimeType: file.type }),
+        body: JSON.stringify(payload),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
@@ -118,9 +150,31 @@ function App() {
         <section className="panel">
           <div className="panel-head">
             <span className="tag">01</span>
-            <h2>Screenshot</h2>
+            <h2>Source</h2>
+            <div className="tabs">
+              <button className={mode === 'shot' ? 'on' : ''} onClick={() => setMode('shot')}>Screenshot</button>
+              <button className={mode === 'link' ? 'on' : ''} onClick={() => setMode('link')}>Website link</button>
+            </div>
           </div>
-          {image ? (
+          {mode === 'link' && (
+            <form className="linkbar" onSubmit={openLink}>
+              <input type="url" placeholder="https://any-website.com" value={url} onChange={(e) => setUrl(e.target.value)} required />
+              <button type="submit" disabled={status === 'capturing'}>{status === 'capturing' ? 'Opening…' : 'Open website'}</button>
+            </form>
+          )}
+          {captured && (
+            <div className="chips">
+              {captured.facts.libraries.map((l) => <span key={l} className="chip hot">{l}</span>)}
+              {captured.facts.webgl && <span className="chip hot">3D canvas</span>}
+              {captured.facts.fonts.map((f) => <span key={f} className="chip">{f}</span>)}
+            </div>
+          )}
+          {status === 'capturing' ? (
+            <div className="frame empty">
+              <div className="orbit fast" aria-hidden="true"><span /></div>
+              <span>Opening the website in a robot browser…</span>
+            </div>
+          ) : image ? (
             <div className="frame shot">
               <img src={image} alt="Your screenshot" />
               {status === 'working' && <div className="scan" aria-hidden="true" />}
@@ -159,9 +213,10 @@ function App() {
           </div>
           {status === 'done' ? (
             view === 'preview' ? (
-              <ScaledPreview html={html} />
+              <ScaledPreview html={previewHtml} />
             ) : (
-              <pre className="frame code"><code>{html}</code></pre>
+              // You can edit the AI's code here. The Preview tab shows your changes.
+              <textarea className="frame code" spellCheck="false" value={html} onChange={(e) => setHtml(e.target.value)} />
             )
           ) : (
             <div className="frame empty">
@@ -171,7 +226,7 @@ function App() {
               {status === 'idle' && <span>Your generated page will appear here.</span>}
             </div>
           )}
-          {status === 'done' && <p className="meta">Made by {model}</p>}
+          {status === 'done' && <p className="meta">Made by {model} · edit it in the Code tab</p>}
         </section>
       </main>
     </div>
