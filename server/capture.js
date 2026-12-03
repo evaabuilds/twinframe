@@ -206,8 +206,8 @@ export async function captureScreens(url) {
           // skip menus/footers that stay fixed on every screen
           let fixed = false
           for (let x = e; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'fixed') { fixed = true; break }
-          if (fixed) continue
-          const fs = parseFloat(cs.fontSize)
+          if (fixed && e.closest('header, footer, nav, a, button')) continue // menus and footers repeat on every screen
+          const fs = parseFloat(cs.fontSize) * (fixed ? 0.9 : 1) // prefer normal text a little
           if (fs > size) { size = fs; best = e }
         }
         const h = best && (best.closest('h1,h2,h3') || best)
@@ -234,6 +234,96 @@ export async function snapshotRange(url, y0, y1) {
   } finally {
     await browser.close()
   }
+}
+
+// PAGE: the whole page, top to bottom. We scroll all the way down first, so lazy pictures
+// and scroll animations load, then come back to the top and save everything.
+async function snapshotWholePage(page) {
+  const height = await page.evaluate(() => document.documentElement.scrollHeight)
+  await scrollSlowly(page, height)
+  await new Promise((r) => setTimeout(r, 1000))
+  await scrollSlowly(page, 0)
+  await new Promise((r) => setTimeout(r, 1500))
+  const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })
+  const snapshotHtml = await takeSnapshot(page)
+  return { imageBase64, mimeType: 'image/jpeg', snapshotHtml, height }
+}
+
+export async function snapshotPage(url) {
+  const { browser, page } = await openPage(url)
+  try { return await snapshotWholePage(page) } finally { await browser.close() }
+}
+
+// WEBSITE step 1: find the other pages of the same website (from its menu, header and footer links).
+export async function findPages(url) {
+  const { browser, page } = await openPage(url)
+  try {
+    const links = await page.evaluate(() => {
+      const seen = new Map()
+      for (const a of document.querySelectorAll('a[href]')) {
+        let u
+        try { u = new URL(a.href, location.href) } catch { continue }
+        if (u.origin !== location.origin || /\.(pdf|jpg|jpeg|png|gif|svg|zip|mp4|webp)$/i.test(u.pathname)) continue
+        const key = u.pathname.replace(/\/$/, '') || '/'
+        const text = (a.innerText || a.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 40)
+        const inMenu = !!a.closest('nav, header, footer, [role=navigation]')
+        const old = seen.get(key)
+        if (!old || (!old.text && text) || (inMenu && !old.inMenu)) seen.set(key, { url: u.origin + u.pathname, path: key, text, inMenu })
+      }
+      return [...seen.values()]
+    })
+    const self = new URL(url).pathname.replace(/\/$/, '') || '/'
+    // the page you gave first, then menu links, then the rest; at most 20
+    links.sort((a, b) => (b.path === self) - (a.path === self) || b.inMenu - a.inMenu || a.path.length - b.path.length)
+    if (!links.some((l) => l.path === self)) links.unshift({ url, path: self, text: 'This page', inMenu: true })
+    else links[0].text = 'This page'
+    return { pages: links.slice(0, 20) }
+  } finally {
+    await browser.close()
+  }
+}
+
+// a file name for each page: / -> index.html, /about/team -> about-team.html
+export function fileNameFor(path) {
+  const clean = path.replace(/^\/|\/$/g, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase()
+  return (clean || 'home') + '.html' // index.html is kept for the first page you pick
+}
+
+// WEBSITE step 2: exact snapshot of every page you ticked, with links between them pointing at the
+// local files, so the downloaded folder works like a small offline copy of the site.
+export async function snapshotSite(urls, onProgress = () => {}) {
+  const browser = await puppeteer.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] })
+  const files = {}
+  // the first page you picked becomes index.html (the "home" of the folder)
+  const localNames = Object.fromEntries(urls.map((u, i) => { const p = new URL(u).pathname.replace(/\/$/, '') || '/'; return [p, i === 0 ? 'index.html' : fileNameFor(p)] }))
+  try {
+    for (const [i, u] of urls.entries()) {
+      onProgress(i, urls.length, u)
+      const page = await browser.newPage()
+      await page.setViewport({ width: 1280, height: 800 })
+      try {
+        await page.goto(u, { waitUntil: 'networkidle2', timeout: 45000 }).catch(() => {})
+        await new Promise((r) => setTimeout(r, 2000))
+        let { snapshotHtml } = await snapshotWholePage(page)
+        // point links to our own files where we have that page
+        snapshotHtml = snapshotHtml.replace(/href="([^"]+)"/g, (m, href) => {
+          try {
+            const t = new URL(href.replace(/&amp;/g, '&'), u)
+            const name = t.origin === new URL(u).origin && localNames[t.pathname.replace(/\/$/, '') || '/']
+            return name ? `href="./${name}${t.hash}"` : m
+          } catch { return m }
+        })
+        files[localNames[new URL(u).pathname.replace(/\/$/, '') || '/']] = snapshotHtml
+      } catch (err) {
+        files[localNames[new URL(u).pathname.replace(/\/$/, '') || '/'] + '.error.txt'] = String(err.message)
+      } finally {
+        await page.close()
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+  return files
 }
 
 // BACKDROP: a photo of the first screen with all text made invisible.

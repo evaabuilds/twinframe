@@ -196,3 +196,78 @@ textarea.code:focus { border-color: var(--violet); }
 .thumb.in b { color: var(--cyan); }
 .rangebadge { position: absolute; top: 14px; left: 14px; padding: 5px 12px; border-radius: 99px; font-size: 12px; font-weight: 600;
               background: rgba(5, 6, 15, 0.8); color: var(--cyan); border: 1px solid rgba(34, 228, 255, 0.5); }
+
+/* ======================= v0.4: simpler, smoother layout ======================= */
+/* pipeline steps are real buttons now */
+button.step { font: inherit; text-align: left; cursor: pointer; }
+.step span { display: flex; flex-direction: column; line-height: 1.2; }
+.step small { font-size: 11px; color: var(--muted); font-weight: 400; }
+button.step:hover { border-color: var(--violet); }
+
+/* the left side: picture/chooser on top, clone bar under it */
+.stage-area { position: relative; flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.welcome .drop-icon { animation: none; }
+.welcome .hint { max-width: 340px; }
+
+/* segmented switch (Part / Page / Website and Exact / Live / AI) */
+.choices { margin-bottom: 12px; }
+.seg { display: flex; padding: 4px; gap: 4px; border-radius: 14px; border: 1px solid var(--line); background: rgba(5, 6, 15, 0.55); }
+.seg button { flex: 1; padding: 9px 10px; border: none; border-radius: 10px; background: none; color: var(--muted);
+              font-size: 14px; font-weight: 600; cursor: pointer; transition: 0.2s; }
+.seg button:hover:not(.on) { color: var(--text); background: rgba(139, 92, 255, 0.1); }
+.seg button.on { color: #05060f; background: linear-gradient(90deg, var(--cyan), var(--violet)); box-shadow: 0 0 18px rgba(34, 228, 255, 0.3); }
+.seg.small { flex: 1; }
+.seg.small button { font-size: 13px; padding: 9px 6px; }
+
+/* ONE big clone button */
+.clonebar { display: flex; gap: 10px; align-items: stretch; }
+.clone { flex: 0 0 auto; padding: 12px 24px; border-radius: 14px; border: none; font-weight: 700; font-size: 15px; color: #05060f;
+         background: linear-gradient(90deg, var(--cyan), var(--violet), var(--pink)); background-size: 200% 100%;
+         animation: shine 4s linear infinite; box-shadow: 0 0 28px rgba(139, 92, 255, 0.45); cursor: pointer; text-decoration: none;
+         display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; transition: 0.2s; }
+.clone:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 0 40px rgba(34, 228, 255, 0.6); }
+.clone:disabled { opacity: 0.5; cursor: not-allowed; animation: none; }
+.clonebar .clone:only-child { flex: 1; }
+
+/* ⚙ More drawer slides over the left side */
+.more { margin-left: 8px; padding: 5px 12px; border-radius: 99px; border: 1px solid var(--line); background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+.more:hover, .more.on { color: var(--cyan); border-color: var(--cyan); }
+.drawer { position: absolute; inset: 0 0 64px 0; z-index: 5; overflow: auto; padding: 18px; border-radius: 18px;
+          background: rgba(8, 9, 22, 0.97); border: 1px solid rgba(34, 228, 255, 0.35); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+          animation: slide 0.25s ease-out; }
+@keyframes slide { from { opacity: 0; transform: translateY(10px); } }
+.drawer-head { display: flex; align-items: center; margin-bottom: 10px; }
+.drawer-head h3 { margin: 0; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--cyan); }
+.drawer-head button { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 16px; cursor: pointer; }
+.drawer .details { padding: 0; }
+
+/* recent links */
+.recent { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.recent > span { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.recent .chip { cursor: pointer; background: none; }
+.recent .chip:hover { color: var(--cyan); border-color: var(--cyan); }
+
+/* website: list of pages with ticks */
+.sitelist { display: block; overflow: auto; padding: 16px; max-height: 54vh; text-align: left; }
+.pagerow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 6px; border-radius: 10px;
+           border: 1px solid var(--line); cursor: pointer; transition: 0.2s; }
+.pagerow:hover { border-color: var(--violet); }
+.pagerow.on { border-color: rgba(34, 228, 255, 0.55); background: rgba(34, 228, 255, 0.06); }
+.pagerow input { accent-color: var(--cyan); width: 16px; height: 16px; }
+.pname { font-weight: 600; font-size: 14px; }
+.ppath { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--muted); }
+.pmenu { margin-left: auto; font-size: 10.5px; padding: 2px 8px; border-radius: 99px; color: var(--violet); border: 1px solid rgba(139, 92, 255, 0.4); }
+.picker { max-height: 54vh; }
+
+/* website zip done */
+.zipdone { text-align: center; padding: 30px; }
+.zipdone .drop-icon { animation: none; }
+.zipdone ul { list-style: none; padding: 0; margin: 4px 0 10px; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--cyan); }
+.zipdone .hint { max-width: 380px; }
+
+/* laptop / phone preview */
+.tabs.devices { margin-left: 8px; }
+.result .device { height: 100%; overflow: hidden; }
+.result.phone { display: flex; justify-content: center; background: radial-gradient(circle at center, rgba(139, 92, 255, 0.12), transparent 70%), var(--panel); padding: 14px 0; }
+.result.phone .device { border-radius: 26px; border: 6px solid #1b1d33; box-shadow: 0 0 0 1px var(--line), 0 20px 50px rgba(0, 0, 0, 0.6); background: #fff; }
+/* (the iframe width comes from ScaledPreview: 1280 for laptop, 390 for phone) */

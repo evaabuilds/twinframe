@@ -2,7 +2,8 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { generateFromScreenshot, improveCode } from './server/gemini.js'
 import { renderAndScore } from './server/score.js'
-import { captureUrl, describeFacts, withBackdrop, captureScreens, snapshotRange } from './server/capture.js'
+import { captureUrl, describeFacts, withBackdrop, captureScreens, snapshotRange, snapshotPage, findPages, snapshotSite } from './server/capture.js'
+import { zipSync, strToU8 } from 'fflate'
 import { startLiveServer, setLiveSite, setLiveHtml, getLiveHtml } from './server/live.js'
 
 // A tiny "backend" living inside the dev server.
@@ -63,6 +64,20 @@ function twinframeApi(apiKey) {
       // SECTIONS: photos of every screen of a long page, and a snapshot of just the part you pick
       route('/api/screens', ({ url }) => captureScreens(url))
       route('/api/snapshot-range', ({ url, y0, y1 }) => snapshotRange(url, y0, y1))
+      // PAGE: the whole page top to bottom.  WEBSITE: list its pages, then zip the ones you tick.
+      route('/api/snapshot-page', ({ url }) => snapshotPage(url))
+      route('/api/pages', ({ url }) => findPages(url))
+      route('/api/site-zip', async ({ urls }) => {
+        if (!Array.isArray(urls) || !urls.length) throw new Error('Tick at least one page')
+        const files = await snapshotSite(urls.slice(0, 20))
+        const readme = [
+          'Made with Twinframe.',
+          'Open index.html (or any .html file) in your browser.',
+          'Pictures, fonts and styles still load from the original website, so you need internet.',
+        ].join('\n')
+        const zip = zipSync({ ...Object.fromEntries(Object.entries(files).map(([n, t]) => [n, strToU8(t)])), 'README.txt': strToU8(readme) })
+        return { zipBase64: Buffer.from(zip).toString('base64'), files: Object.keys(files) }
+      })
       route('/api/live-html', ({ html }) => { setLiveHtml(html); return { ok: true } })
     },
   }

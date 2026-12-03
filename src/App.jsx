@@ -11,28 +11,32 @@ function Logo() {
   )
 }
 
-// Shows the AI's page at a real desktop size (1280px wide), then shrinks it to fit the box,
-// so it looks like the original screenshot instead of a squeezed phone-size page.
-function ScaledPreview({ html, src }) {
+// Shows a page at a real device width (1280px laptop or 390px phone), then shrinks it to fit the box.
+// html = code to show (safe sandbox), src = a real address (the live mirror).
+function ScaledPreview({ html, src, device }) {
   const boxRef = useRef(null)
+  const base = device === 'phone' ? 390 : 1280
   const [scale, setScale] = useState(0.5)
   useEffect(() => {
     const box = boxRef.current
-    const observer = new ResizeObserver(() => setScale(box.clientWidth / 1280))
+    const fit = () => setScale(Math.min(1, (box.clientWidth - (device === 'phone' ? 40 : 0)) / base))
+    const observer = new ResizeObserver(fit)
     observer.observe(box)
+    fit()
     return () => observer.disconnect()
-  }, [])
+  }, [base, device])
+  const style = { width: base, transform: `scale(${scale})`, height: `${100 / scale}%` }
   return (
-    <div className="frame result" ref={boxRef}>
-      {src ? (
-        // LIVE: the real website through our mirror on port 5174 (a different "origin", so it still can't touch our app)
-        <iframe title="Live website" src={src} sandbox="allow-scripts allow-same-origin allow-forms"
-                style={{ transform: `scale(${scale})`, height: `${100 / scale}%` }} />
-      ) : (
-        // sandbox = a safe box: the AI's code can run, but it cannot touch our app or your data
-        <iframe title="Generated page" sandbox="allow-scripts" srcDoc={html}
-                style={{ transform: `scale(${scale})`, height: `${100 / scale}%` }} />
-      )}
+    <div className={device === 'phone' ? 'frame result phone' : 'frame result'} ref={boxRef}>
+      <div className="device" style={{ width: base * scale }}>
+        {src ? (
+          // LIVE: the real website through our mirror on port 5174 (a different "origin", so it can't touch our app)
+          <iframe title="Live website" src={src} sandbox="allow-scripts allow-same-origin allow-forms" style={style} />
+        ) : (
+          // sandbox = a safe box: the code can run, but it cannot touch our app or your data
+          <iframe title="Generated page" sandbox="allow-scripts" srcDoc={html} style={style} />
+        )}
+      </div>
     </div>
   )
 }
@@ -50,7 +54,7 @@ function Details({ facts, url }) {
   ]
   const lists = [['Headings', facts.headings], ['Menu links', facts.links], ['Buttons', facts.buttons]]
   return (
-    <div className="frame details">
+    <div className="details">
       <table><tbody>{rows.map(([k, v]) => <tr key={k}><th>{k}</th><td>{String(v)}</td></tr>)}</tbody></table>
       {lists.map(([k, list]) => list.length > 0 && (
         <div key={k} className="list"><h3>{k}</h3>{list.map((t, i) => <span key={i} className="chip">{t.slice(0, 60)}</span>)}</div>
@@ -59,62 +63,140 @@ function Details({ facts, url }) {
   )
 }
 
-function App() {
-  // The screenshot the user gave us, as a temporary browser URL (null = nothing yet).
-  const [image, setImage] = useState(null)
-  const [file, setFile] = useState(null) // the real image file, to send to the AI
-  const [status, setStatus] = useState('idle') // idle | working | done | error
-  const [html, setHtml] = useState('') // the code the AI wrote
-  const [error, setError] = useState('')
-  const [model, setModel] = useState('')
-  const [scores, setScores] = useState([]) // match score after each round, e.g. [58, 71, 76]
-  const [step, setStep] = useState('') // what the AI is doing right now
-  const [view, setView] = useState('preview') // preview | code
-  const [mode, setMode] = useState('shot') // shot | link
-  const [url, setUrl] = useState('')
-  const [captured, setCaptured] = useState(null) // { imageBase64, mimeType, pageInfo, facts } from a link
-  const [live, setLive] = useState(null) // { url, reload } when the real site runs live in the preview
-  const [toast, setToast] = useState('')
-  const [screens, setScreens] = useState(null) // photos of each screen of a long page
-  const [pick, setPick] = useState(null) // { from, to } = which screens you chose
-  const [picking, setPicking] = useState(false) // is the section chooser open?
-  const previewHtml = useDeferredValue(html)
+// A row of buttons where exactly one is "on" (like radio buttons, but prettier).
+function Segmented({ options, value, onChange, small }) {
+  return (
+    <div className={small ? 'seg small' : 'seg'}>
+      {options.map((o) => (
+        <button key={o.id} className={value === o.id ? 'on' : ''} onClick={() => onChange(o.id)} disabled={o.disabled} title={o.hint}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
 
-  // The code you take away. For the live clone we add a <base> tag pointing at the real site,
-  // so its pictures, fonts and scripts still load when you open the file anywhere else.
-  function exportHtml() {
-    if (live && captured?.url && !/<base\s/i.test(html)) return html.replace(/<head([^>]*)>/i, `<head$1><base href="${captured.url}">`)
-    return html
+const SCOPES = [
+  { id: 'part', label: '◧ Part', hint: 'Only some screens of this page' },
+  { id: 'page', label: '▭ Page', hint: 'This whole page, top to bottom' },
+  { id: 'site', label: '▦ Website', hint: 'Many pages of the site, as a .zip' },
+]
+const METHODS = [
+  { id: 'exact', label: '⧉ Exact', hint: 'The real HTML, looks the same (3D becomes a picture)' },
+  { id: 'live', label: '▶ Live', hint: 'The real site running, 3D and animations work' },
+  { id: 'ai', label: '✦ AI', hint: 'AI writes new, clean code from the picture' },
+]
+
+// Small helper: POST some JSON to our backend and get JSON back (or a clear error).
+async function api(path, payload) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error)
+  return data
+}
+
+// Read a file as Base64 text, because the AI API wants the image as text.
+function toBase64(f) {
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result.split(',')[1])
+    reader.readAsDataURL(f)
+  })
+}
+
+function App() {
+  // ----- what you gave us -----
+  const [mode, setMode] = useState('link') // shot | link
+  const [url, setUrl] = useState('')
+  const [image, setImage] = useState(null) // picture shown on the left
+  const [file, setFile] = useState(null) // an uploaded screenshot
+  const [captured, setCaptured] = useState(null) // what the robot learned from the link
+  const [recent, setRecent] = useState(() => JSON.parse(localStorage.getItem('tf-recent') || '[]'))
+  // ----- your choices -----
+  const [scope, setScope] = useState('page') // part | page | site
+  const [method, setMethod] = useState('exact') // exact | live | ai
+  const [screens, setScreens] = useState(null) // photos of each screen (for Part)
+  const [pick, setPick] = useState(null) // { from, to } screens you chose
+  const [pages, setPages] = useState(null) // pages of the website (for Website)
+  const [ticked, setTicked] = useState([]) // which pages you ticked
+  const [moreOpen, setMoreOpen] = useState(false)
+  // ----- the result -----
+  const [status, setStatus] = useState('idle') // idle | capturing | working | done | error
+  const [step, setStep] = useState('')
+  const [error, setError] = useState('')
+  const [html, setHtml] = useState('')
+  const [model, setModel] = useState('')
+  const [scores, setScores] = useState([])
+  const [live, setLive] = useState(null) // { url, reload }
+  const [zip, setZip] = useState(null) // { name, files } after a website clone
+  const [view, setView] = useState('preview') // preview | code
+  const [device, setDevice] = useState('laptop') // laptop | phone
+  const [toast, setToast] = useState('')
+  const previewHtml = useDeferredValue(html)
+  const linkInput = useRef(null)
+
+  const busy = status === 'working' || status === 'capturing'
+  const range = pick && screens ? { from: pick.from, to: pick.to ?? pick.from } : null
+  const rangeY = range ? { y0: screens[range.from].y, y1: screens[range.to].y + 800 } : null
+
+  function resetResult() {
+    setHtml(''); setScores([]); setLive(null); setZip(null); setError(''); setView('preview')
+  }
+  function resetAll() {
+    resetResult()
+    setImage(null); setFile(null); setCaptured(null); setScreens(null); setPick(null); setPages(null); setTicked([])
+    setMoreOpen(false); setStatus('idle')
   }
   function flash(text) { setToast(text); setTimeout(() => setToast(''), 1800) }
-  async function copyCode() {
-    await navigator.clipboard.writeText(exportHtml())
-    flash('Copied! Paste it into any .html file')
-  }
-  function downloadCode() {
-    const blob = new Blob([exportHtml()], { type: 'text/html' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = (captured ? new URL(captured.url).hostname.replace(/^www\./, '') : 'twinframe') + '.html'
-    a.click()
-    flash('Downloaded ' + a.download)
-  }
-  function openInTab() {
-    const w = window.open()
-    if (w) { w.document.write(exportHtml()); w.document.close() }
+
+  // ---------- 01 SOURCE ----------
+  function loadFile(newFile) {
+    if (!newFile || !newFile.type.startsWith('image/')) return
+    resetAll()
+    setMode('shot'); setMethod('ai')
+    setImage(URL.createObjectURL(newFile))
+    setFile(newFile)
   }
 
-  // SECTIONS: load a photo of every screen of the page, so you can pick a part.
-  async function loadScreens() {
-    setPicking(true)
-    if (screens) return
-    setStep('Scrolling through the whole page…')
+  async function openLink(event, link = url) {
+    event?.preventDefault()
+    const clean = link.trim()
+    resetAll()
+    setUrl(clean)
+    setStatus('capturing')
     try {
-      const data = await api('/api/screens', { url: captured.url })
-      setScreens(data.screens)
+      const data = await api('/api/capture', { url: clean })
+      setCaptured({ ...data, url: clean })
+      setImage(`data:${data.mimeType};base64,${data.imageBase64}`)
+      setStatus('idle')
+      if (method === 'ai' && mode === 'link') setMethod('exact')
+      // remember the last 5 links
+      const next = [clean, ...recent.filter((r) => r !== clean)].slice(0, 5)
+      setRecent(next)
+      localStorage.setItem('tf-recent', JSON.stringify(next))
     } catch (err) {
       setError(err.message)
-      setPicking(false)
+      setStatus('error')
+    }
+  }
+
+  // ---------- 02 CHOOSE ----------
+  async function chooseScope(id) {
+    setScope(id)
+    if (id === 'part' && !screens) {
+      setStep('Scrolling through the whole page…')
+      setStatus('working')
+      try { setScreens((await api('/api/screens', { url: captured.url })).screens); setStatus('idle') } catch (err) { setError(err.message); setStatus('error') }
+    }
+    if (id === 'site' && !pages) {
+      setStep('Looking for the other pages of this website…')
+      setStatus('working')
+      try {
+        const found = (await api('/api/pages', { url: captured.url })).pages
+        setPages(found)
+        setTicked(found.slice(0, 5).map((p) => p.url))
+        setStatus('idle')
+      } catch (err) { setError(err.message); setStatus('error') }
     }
   }
   // First click = start, second click = end. Clicking again starts a new choice.
@@ -122,12 +204,11 @@ function App() {
     if (!pick || pick.to !== null) setPick({ from: i, to: null })
     else setPick({ from: Math.min(pick.from, i), to: Math.max(pick.from, i) })
   }
-  const range = pick && screens ? { from: pick.from, to: pick.to ?? pick.from } : null
-  const rangeY = range ? { y0: screens[range.from].y, y1: screens[range.to].y + 800 } : null
+  function tick(u) { setTicked((t) => (t.includes(u) ? t.filter((x) => x !== u) : [...t, u])) }
 
-  // Put the photos of the chosen screens one under another, as one tall picture (for the AI).
+  // Put the photos of the chosen screens one under another (for the AI). At most 3 screens.
   async function stitchedPicture() {
-    const list = screens.slice(range.from, Math.min(range.to, range.from + 2) + 1) // at most 3 screens, so the AI can still read it
+    const list = screens.slice(range.from, Math.min(range.to, range.from + 2) + 1)
     const imgs = await Promise.all(list.map((sc) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.src = 'data:image/jpeg;base64,' + sc.imageBase64 })))
     const canvas = document.createElement('canvas')
     canvas.width = 1280; canvas.height = 800 * imgs.length
@@ -135,138 +216,82 @@ function App() {
     return canvas.toDataURL('image/jpeg', 0.85).split(',')[1]
   }
 
-  // Which step of the pipeline are we on? (lights up the bar under the header)
-  const stage = status === 'done' ? 4 : status === 'working' ? 3 : (image || captured) ? 2 : status === 'capturing' ? 1 : 0 // while you type in the code, the preview catches up smoothly
-
-  // Turn a picked/dropped/pasted file into something the page can show.
-  function loadFile(newFile) {
-    if (!newFile || !newFile.type.startsWith('image/')) return
-    setImage(URL.createObjectURL(newFile))
-    setFile(newFile)
-    setCaptured(null)
-    setLive(null)
-    setStatus('idle')
-    setHtml('')
-    setScores([])
-  }
-
-  function clearAll() {
-    setScreens(null); setPick(null); setPicking(false)
-    setImage(null)
-    setFile(null)
-    setCaptured(null)
-    setStatus('idle')
-    setHtml('')
-    setScores([])
-  }
-
-  // Read the file as Base64 text, because the AI API wants the image as text.
-  function toBase64(f) {
-    return new Promise((resolve) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(reader.result.split(',')[1]) // drop the "data:image/png;base64," part
-      reader.readAsDataURL(f)
-    })
-  }
-
-  // Website link: our backend opens it in a robot browser and sends back a screenshot + facts.
-  async function openLink(event) {
-    event.preventDefault()
-    setStatus('capturing')
-    setError('')
-    setHtml('')
-    setScores([])
+  // ---------- 03 CLONE: one button, it does the right thing for your choices ----------
+  async function clone() {
+    resetResult()
+    setStatus('working')
     try {
-      const res = await fetch('/api/capture', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: url.trim() }),
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error)
-      setCaptured({ ...data, url: url.trim() })
-      setScreens(null); setPick(null); setPicking(false)
-      setLive(null)
-      setFile(null)
-      setImage(`data:${data.mimeType};base64,${data.imageBase64}`)
-      setStatus('idle')
+      if (!captured) await cloneWithAi()
+      else if (scope === 'site') await cloneWebsite()
+      else if (method === 'live') await cloneLive()
+      else if (method === 'ai') await cloneWithAi()
+      else await cloneExact()
+      setStatus('done')
     } catch (err) {
       setError(err.message)
       setStatus('error')
     }
   }
 
-  // Small helper: POST some JSON to our backend and get JSON back (or a clear error).
-  async function api(path, payload) {
-    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.error)
-    return data
+  async function cloneExact() {
+    let snap
+    if (scope === 'part' && rangeY) {
+      setStep(`Cutting out screens ${range.from + 1}–${range.to + 1}…`)
+      snap = await api('/api/snapshot-range', { url: captured.url, ...rangeY })
+    } else {
+      setStep('Scrolling the whole page and saving it…')
+      snap = await api('/api/snapshot-page', { url: captured.url })
+    }
+    setHtml(snap.snapshotHtml)
+    setStep('Checking how close it looks…')
+    const check = await api('/api/score', { html: snap.snapshotHtml, imageBase64: snap.imageBase64, mimeType: snap.mimeType })
+    setScores([check.score])
+    setModel(scope === 'part' && range ? `exact copy · screens ${range.from + 1}–${range.to + 1}` : 'exact copy · whole page')
   }
 
-  // The full loop: write code -> check how close it is -> let the AI fix the differences -> keep the best.
-  async function generate() {
-    setLive(null)
-    setStatus('working')
-    setError('')
-    setScores([])
-    try {
-      const source = captured && range
-        ? { imageBase64: await stitchedPicture(), mimeType: 'image/jpeg', pageInfo: captured.pageInfo }
-        : captured
+  async function cloneLive() {
+    setStep('Starting the live mirror…')
+    const data = await api('/api/live', { url: captured.url, scrollY: scope === 'part' ? rangeY?.y0 || 0 : 0 })
+    setHtml(data.html)
+    setLive({ url: data.liveUrl, reload: 0 })
+    setModel('the real website, running live')
+  }
+
+  async function cloneWithAi() {
+    const source = captured && scope === 'part' && range
+      ? { imageBase64: await stitchedPicture(), mimeType: 'image/jpeg', pageInfo: captured.pageInfo }
+      : captured
         ? { imageBase64: captured.imageBase64, mimeType: captured.mimeType, pageInfo: captured.pageInfo }
         : { imageBase64: await toBase64(file), mimeType: file.type }
-
-      setStep('Writing the first version…')
-      let best = await api('/api/generate', source)
-      setStep('Checking how close it looks…')
-      let check = await api('/api/score', { html: best.html, ...source })
-      best.score = check.score
-      const history = [check.score]
+    setStep('AI is writing the first version…')
+    let best = await api('/api/generate', source)
+    setStep('Checking how close it looks…')
+    let check = await api('/api/score', { html: best.html, ...source })
+    best.score = check.score
+    const history = [check.score]
+    setScores([...history]); setHtml(best.html); setModel(best.model)
+    for (let round = 1; round <= 2; round++) {
+      setStep(`Round ${round}: fixing the differences…`)
+      const better = await api('/api/improve', { ...source, html: best.html, renderedBase64: check.renderedBase64 })
+      const newCheck = await api('/api/score', { html: better.html, ...source })
+      history.push(newCheck.score)
       setScores([...history])
-      setHtml(best.html)
-      setModel(best.model)
-
-      for (let round = 1; round <= 2; round++) {
-        setStep(`Round ${round}: fixing the differences…`)
-        const better = await api('/api/improve', { ...source, html: best.html, renderedBase64: check.renderedBase64 })
-        setStep(`Round ${round}: checking again…`)
-        const newCheck = await api('/api/score', { html: better.html, ...source })
-        history.push(newCheck.score)
-        setScores([...history])
-        if (newCheck.score >= best.score) { // only keep it if it really got closer
-          best = { ...better, score: newCheck.score }
-          check = newCheck
-          setHtml(best.html)
-          setModel(best.model)
-        }
-      }
-      setView('preview')
-      setStatus('done')
-    } catch (err) {
-      setError(err.message)
-      setStatus('error')
+      if (newCheck.score >= best.score) { best = { ...better, score: newCheck.score }; check = newCheck; setHtml(best.html); setModel(best.model) }
     }
   }
 
-  // LIVE clone: the real website runs in the preview with its own JavaScript, so 3D, scrolling
-  // and animations keep working. You can still edit its HTML in the Code tab.
-  async function showLive() {
-    setStatus('working')
-    setError('')
-    setScores([])
-    try {
-      setStep('Starting the live mirror…')
-      const data = await api('/api/live', { url: captured.url, scrollY: rangeY?.y0 || 0 })
-      setHtml(data.html)
-      setLive({ url: data.liveUrl, reload: 0 })
-      setModel('the real website, running live')
-      setView('preview')
-      setStatus('done')
-    } catch (err) {
-      setError(err.message)
-      setStatus('error')
-    }
+  async function cloneWebsite() {
+    if (!ticked.length) throw new Error('Tick at least one page first')
+    setStep(`Saving ${ticked.length} page${ticked.length > 1 ? 's' : ''} (about 20 seconds each)…`)
+    // keep the order of the list, first ticked page becomes index.html
+    const urls = pages.map((p) => p.url).filter((u) => ticked.includes(u))
+    const data = await api('/api/site-zip', { urls })
+    const name = new URL(captured.url).hostname.replace(/^www\./, '') + '-site.zip'
+    const bytes = Uint8Array.from(atob(data.zipBase64), (c) => c.charCodeAt(0))
+    const href = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }))
+    setZip({ name, href, files: data.files })
+    const a = document.createElement('a'); a.href = href; a.download = name; a.click()
+    setModel(`${data.files.length} pages`)
   }
 
   // When you edit the code in live mode, send it to the mirror (after you stop typing) and reload.
@@ -279,29 +304,21 @@ function App() {
     return () => clearTimeout(timer)
   }, [html]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Exact snapshot: use the website's real HTML (saved by the robot), then measure how close it is.
-  async function showExactSnapshot() {
-    setLive(null)
-    setStatus('working')
-    setError('')
-    setScores([])
-    try {
-      let snap = captured
-      if (rangeY) {
-        setStep(`Cutting out screens ${range.from + 1}–${range.to + 1}…`)
-        snap = await api('/api/snapshot-range', { url: captured.url, ...rangeY })
-      } else setStep('Loading the exact snapshot…')
-      setHtml(snap.snapshotHtml)
-      const check = await api('/api/score', { html: snap.snapshotHtml, imageBase64: snap.imageBase64, mimeType: snap.mimeType })
-      setScores([check.score])
-      setModel(range ? `the real page, screens ${range.from + 1}–${range.to + 1} (exact snapshot)` : 'the real page (exact snapshot)')
-      setView('preview')
-      setStatus('done')
-    } catch (err) {
-      setError(err.message)
-      setStatus('error')
-    }
+  // ---------- 04 EXPORT ----------
+  // For the live clone we add a <base> tag pointing at the real site, so its files still load anywhere.
+  function exportHtml() {
+    if (live && captured?.url && !/<base\s/i.test(html)) return html.replace(/<head([^>]*)>/i, `<head$1><base href="${captured.url}">`)
+    return html
   }
+  async function copyCode() { await navigator.clipboard.writeText(exportHtml()); flash('Copied! Paste it into any .html file') }
+  function downloadCode() {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([exportHtml()], { type: 'text/html' }))
+    a.download = (captured ? new URL(captured.url).hostname.replace(/^www\./, '') : 'twinframe') + '.html'
+    a.click()
+    flash('Downloaded ' + a.download)
+  }
+  function openInTab() { const w = window.open(); if (w) { w.document.write(exportHtml()); w.document.close() } }
 
   // Ctrl+V anywhere on the page pastes a screenshot.
   useEffect(() => {
@@ -311,7 +328,22 @@ function App() {
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
-  }, [])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------- the clickable pipeline ----------
+  const ready = !!(image || captured)
+  const cloning = status === 'working' && !step.startsWith('Scrolling through') && !step.startsWith('Looking for')
+  const stage = status === 'done' ? 3 : cloning && ready ? 2 : ready ? 1 : 0
+  const STEPS = [
+    { name: 'Source', hint: 'Give a link or screenshot', go: () => { setMode('link'); linkInput.current?.focus() } },
+    { name: 'Choose', hint: 'Part, page or website', go: () => ready && setView('preview') },
+    { name: 'Clone', hint: 'Exact, live or AI', go: () => ready && !busy && clone() },
+    { name: 'Export', hint: 'Copy, download, edit', go: () => status === 'done' && html && setView('code') },
+  ]
+  const cloneLabel = !captured ? '✦ Build with AI'
+    : scope === 'site' ? `▦ Clone ${ticked.length} page${ticked.length === 1 ? '' : 's'} (.zip)`
+      : scope === 'part' && !range ? 'Pick screens first'
+        : `Clone ${scope === 'part' ? `screens ${range.from + 1}–${range.to + 1}` : 'page'}`
 
   return (
     <div className="app">
@@ -320,128 +352,177 @@ function App() {
       <div className="glow glow-b" aria-hidden="true" />
 
       <header className="topbar">
-        <div className="brand">
-          <Logo />
-          <h1>Twin<span>frame</span></h1>
-        </div>
-        <p className="tagline">Screenshot in. Working code out.</p>
-        <span className={live ? 'status live' : 'status'}><i /> {live ? 'LIVE MIRROR · :5174' : status === 'working' || status === 'capturing' ? 'PROCESSING' : 'SYSTEM READY'}</span>
+        <div className="brand"><Logo /><h1>Twin<span>frame</span></h1></div>
+        <p className="tagline">Any website in. Working code out.</p>
+        <span className={live ? 'status live' : 'status'}><i /> {live ? 'LIVE MIRROR · :5174' : busy ? 'PROCESSING' : 'SYSTEM READY'}</span>
       </header>
 
-      <nav className="pipeline" aria-label="Progress">
-        {['Source', 'Capture', 'Build', 'Edit & export'].map((name, i) => (
-          <div key={name} className={stage > i ? 'step done' : stage === i ? 'step now' : 'step'}>
-            <b>{String(i + 1).padStart(2, '0')}</b><span>{name}</span>
-          </div>
+      <nav className="pipeline" aria-label="Steps">
+        {STEPS.map((s, i) => (
+          <button key={s.name} className={stage > i ? 'step done' : stage === i ? 'step now' : 'step'} onClick={s.go}>
+            <b>{String(i + 1).padStart(2, '0')}</b><span>{s.name}<small>{s.hint}</small></span>
+          </button>
         ))}
       </nav>
 
       <main className="panels">
+        {/* ============ LEFT: source + choices ============ */}
         <section className="panel">
           <div className="panel-head">
             <span className="tag">01</span>
             <h2>Source</h2>
             <div className="tabs">
-              <button className={mode === 'shot' ? 'on' : ''} onClick={() => setMode('shot')}>Screenshot</button>
               <button className={mode === 'link' ? 'on' : ''} onClick={() => setMode('link')}>Website link</button>
+              <button className={mode === 'shot' ? 'on' : ''} onClick={() => setMode('shot')}>Screenshot</button>
             </div>
+            {captured && <button className={moreOpen ? 'more on' : 'more'} onClick={() => setMoreOpen(!moreOpen)}>⚙ More</button>}
           </div>
+
           {mode === 'link' && (
             <form className="linkbar" onSubmit={openLink}>
-              <input type="url" placeholder="https://any-website.com" value={url} onChange={(e) => setUrl(e.target.value)} required />
-              <button type="submit" disabled={status === 'capturing'}>{status === 'capturing' ? 'Opening…' : 'Open website'}</button>
+              <input ref={linkInput} type="url" placeholder="https://any-website.com" value={url} onChange={(e) => setUrl(e.target.value)} required />
+              <button type="submit" disabled={busy}>{status === 'capturing' ? 'Opening…' : 'Open'}</button>
             </form>
           )}
-          {captured && (
-            <div className="chips">
-              {captured.facts.libraries.map((l) => <span key={l} className="chip hot">{l}</span>)}
-              {captured.facts.webgl && <span className="chip hot">3D canvas</span>}
-              {captured.facts.fonts.map((f) => <span key={f} className="chip">{f}</span>)}
-              <button className={picking ? 'chip pickbtn on' : 'chip pickbtn'} onClick={() => (picking ? setPicking(false) : loadScreens())}>
-                {picking ? '✓ Done choosing' : range ? `☰ Screens ${range.from + 1}–${range.to + 1}` : '☰ Choose sections'}
-              </button>
+          {mode === 'link' && !captured && recent.length > 0 && status !== 'capturing' && (
+            <div className="recent">
+              <span>Recent</span>
+              {recent.map((r) => <button key={r} className="chip" onClick={() => openLink(null, r)}>{r.replace(/^https?:\/\/(www\.)?/, '').slice(0, 32)}</button>)}
             </div>
           )}
-          {status === 'capturing' ? (
-            <div className="frame empty">
-              <div className="orbit fast" aria-hidden="true"><span /></div>
-              <span>Opening the website in a robot browser…</span>
+
+          {captured && (
+            <div className="choices">
+              <Segmented options={SCOPES} value={scope} onChange={chooseScope} />
             </div>
-          ) : picking ? (
-            <div className="frame picker">
-              {!screens ? (
-                <div className="empty"><div className="orbit fast" aria-hidden="true"><span /></div><span>{step || 'Scrolling through the whole page…'}</span></div>
-              ) : (
-                <>
-                  <p className="pick-help">
-                    {!pick ? 'Click the FIRST screen you want…' : pick.to === null ? 'Now click the LAST screen (or the same one again).' : `Screens ${range.from + 1} to ${range.to + 1} chosen · click to choose again`}
-                    {pick && <button className="linklike" onClick={() => setPick(null)}>Whole page</button>}
-                  </p>
-                  <div className="thumbs">
-                    {screens.map((sc, i) => (
-                      <button key={i} className={range && i >= range.from && i <= range.to ? 'thumb in' : 'thumb'} onClick={() => choose(i)}>
-                        <img src={'data:image/jpeg;base64,' + sc.imageBase64} alt={'Screen ' + (i + 1)} />
-                        <span><b>{String(i + 1).padStart(2, '0')}</b> {sc.title || 'Screen ' + (i + 1)}</span>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          ) : image ? (
-            <div className="frame shot">
-              <img src={range ? 'data:image/jpeg;base64,' + screens[range.from].imageBase64 : image} alt="Your screenshot" />
-              {range && <span className="rangebadge">Screens {range.from + 1}–{range.to + 1} of {screens.length}</span>}
-              {status === 'working' && <div className="scan" aria-hidden="true" />}
-              <button className="ghost" onClick={clearAll}>Remove</button>
-              <div className="actions">
-                <button className="generate ai" onClick={generate} disabled={status === 'working'}>
-                  {status === 'working' ? 'Working…' : '✦ AI rebuild'}
-                </button>
-                {captured && (
+          )}
+
+          <div className="stage-area">
+            {moreOpen && captured && (
+              <div className="drawer">
+                <div className="drawer-head"><h3>Website details</h3><button onClick={() => setMoreOpen(false)}>✕</button></div>
+                <div className="chips">
+                  {captured.facts.libraries.map((l) => <span key={l} className="chip hot">{l}</span>)}
+                  {captured.facts.webgl && <span className="chip hot">3D canvas</span>}
+                  {captured.facts.fonts.map((f) => <span key={f} className="chip">{f}</span>)}
+                </div>
+                <Details facts={captured.facts} url={captured.url} />
+              </div>
+            )}
+
+            {status === 'capturing' ? (
+              <div className="frame empty">
+                <div className="orbit fast" aria-hidden="true"><span /></div>
+                <span>Opening the website in a robot browser…</span>
+              </div>
+            ) : captured && scope === 'part' ? (
+              <div className="frame picker">
+                {!screens ? (
+                  <div className="empty"><div className="orbit fast" aria-hidden="true"><span /></div><span>{status === 'error' ? error : step}</span></div>
+                ) : (
                   <>
-                    <button className="generate alt snap" onClick={showExactSnapshot} disabled={status === 'working'}>⧉ Exact snapshot</button>
-                    <button className="generate alt live" onClick={showLive} disabled={status === 'working'}>▶ Live clone</button>
+                    <p className="pick-help">
+                      {!pick ? 'Click the FIRST screen you want…' : pick.to === null ? 'Now click the LAST screen (or the same one again).' : `Screens ${range.from + 1}–${range.to + 1} chosen`}
+                      {pick && <button className="linklike" onClick={() => setPick(null)}>Clear</button>}
+                    </p>
+                    <div className="thumbs">
+                      {screens.map((sc, i) => (
+                        <button key={i} className={range && i >= range.from && i <= range.to ? 'thumb in' : 'thumb'} onClick={() => choose(i)}>
+                          <img src={'data:image/jpeg;base64,' + sc.imageBase64} alt={'Screen ' + (i + 1)} />
+                          <span><b>{String(i + 1).padStart(2, '0')}</b> {sc.title || 'Screen ' + (i + 1)}</span>
+                        </button>
+                      ))}
+                    </div>
                   </>
                 )}
               </div>
-            </div>
-          ) : (
-            <label
-              className="frame drop"
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault()
-                loadFile(e.dataTransfer.files[0])
-              }}
-            >
-              <div className="drop-icon">⬡</div>
-              <span className="big">Drop a screenshot here</span>
-              <span className="hint">or paste with <kbd>Ctrl</kbd> + <kbd>V</kbd>, or click to choose</span>
-              <input type="file" accept="image/*" onChange={(e) => loadFile(e.target.files[0])} hidden />
-            </label>
-          )}
-        </section>
+            ) : captured && scope === 'site' ? (
+              <div className="frame sitelist">
+                {!pages ? (
+                  <div className="empty"><div className="orbit fast" aria-hidden="true"><span /></div><span>{status === 'error' ? error : step}</span></div>
+                ) : (
+                  <>
+                    <p className="pick-help">
+                      Found {pages.length} page{pages.length === 1 ? '' : 's'}. Tick the ones you want, they come as one .zip.
+                      <button className="linklike" onClick={() => setTicked(ticked.length === pages.length ? [] : pages.map((p) => p.url))}>
+                        {ticked.length === pages.length ? 'Untick all' : 'Tick all'}
+                      </button>
+                    </p>
+                    {pages.map((p) => (
+                      <label key={p.url} className={ticked.includes(p.url) ? 'pagerow on' : 'pagerow'}>
+                        <input type="checkbox" checked={ticked.includes(p.url)} onChange={() => tick(p.url)} />
+                        <span className="pname">{p.text || p.path}</span>
+                        <span className="ppath">{p.path}</span>
+                        {p.inMenu && <span className="pmenu">menu</span>}
+                      </label>
+                    ))}
+                  </>
+                )}
+              </div>
+            ) : image ? (
+              <div className="frame shot">
+                <img src={image} alt="Your source" />
+                {status === 'working' && <div className="scan" aria-hidden="true" />}
+                <button className="ghost" onClick={resetAll}>Remove</button>
+              </div>
+            ) : mode === 'shot' ? (
+              <label className="frame drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]) }}>
+                <div className="drop-icon">⬡</div>
+                <span className="big">Drop a screenshot here</span>
+                <span className="hint">or paste with <kbd>Ctrl</kbd> + <kbd>V</kbd>, or click to choose</span>
+                <input type="file" accept="image/*" onChange={(e) => loadFile(e.target.files[0])} hidden />
+              </label>
+            ) : (
+              <div className="frame empty welcome">
+                <div className="drop-icon">◎</div>
+                <span className="big">Paste any website link above</span>
+                <span className="hint">Twinframe opens it, then you choose a part, a page or the whole website.</span>
+                {status === 'error' && <span className="err">{error}</span>}
+              </div>
+            )}
 
-        <section className="panel">
-          <div className="panel-head">
-            <span className="tag">02</span>
-            <h2>Live preview</h2>
-            {status === 'done' && (
-              <div className="tabs">
-                <button className={view === 'preview' ? 'on' : ''} onClick={() => setView('preview')}>Preview</button>
-                <button className={view === 'code' ? 'on' : ''} onClick={() => setView('code')}>Code</button>
-                {captured && <button className={view === 'details' ? 'on' : ''} onClick={() => setView('details')}>Details</button>}
+            {ready && (
+              <div className="clonebar">
+                {captured && scope !== 'site' && <Segmented small options={METHODS} value={method} onChange={setMethod} />}
+                <button className="clone" onClick={clone} disabled={busy || (captured && scope === 'part' && !range) || (scope === 'site' && captured && !ticked.length)}>
+                  {cloning ? 'Working…' : cloneLabel}
+                </button>
               </div>
             )}
           </div>
-          {status === 'done' || (status === 'working' && html) ? (
-            view === 'details' && captured ? (
-              <Details facts={captured.facts} url={captured.url} />
-            ) : view === 'preview' ? (
-              live ? <ScaledPreview key={live.reload} src={live.url} /> : <ScaledPreview html={previewHtml} />
+        </section>
+
+        {/* ============ RIGHT: result ============ */}
+        <section className="panel">
+          <div className="panel-head">
+            <span className="tag">02</span>
+            <h2>Result</h2>
+            {status === 'done' && html && (
+              <>
+                <div className="tabs">
+                  <button className={view === 'preview' ? 'on' : ''} onClick={() => setView('preview')}>Preview</button>
+                  <button className={view === 'code' ? 'on' : ''} onClick={() => setView('code')}>Code</button>
+                </div>
+                <div className="tabs devices">
+                  <button className={device === 'laptop' ? 'on' : ''} onClick={() => setDevice('laptop')} title="Laptop size">💻</button>
+                  <button className={device === 'phone' ? 'on' : ''} onClick={() => setDevice('phone')} title="Phone size">📱</button>
+                </div>
+              </>
+            )}
+          </div>
+
+          {zip && status === 'done' ? (
+            <div className="frame zipdone">
+              <div className="drop-icon">▦</div>
+              <span className="big">{zip.name} downloaded</span>
+              <ul>{zip.files.map((f) => <li key={f}>{f}</li>)}</ul>
+              <a className="clone" href={zip.href} download={zip.name}>⬇ Download again</a>
+              <span className="hint">Unzip it and open index.html. Links between the pages work offline; pictures load from the real site.</span>
+            </div>
+          ) : (status === 'done' || (status === 'working' && html)) && html ? (
+            view === 'preview' ? (
+              live ? <ScaledPreview key={live.reload + device} src={live.url} device={device} /> : <ScaledPreview key={device} html={previewHtml} device={device} />
             ) : (
-              // You can edit the AI's code here. The Preview tab shows your changes.
               <textarea className="frame code" spellCheck="false" value={html} onChange={(e) => setHtml(e.target.value)} />
             )
           ) : (
@@ -449,29 +530,30 @@ function App() {
               <div className={status === 'working' ? 'orbit fast' : 'orbit'} aria-hidden="true"><span /></div>
               {status === 'working' && <span>{step}</span>}
               {status === 'error' && <span className="err">Something went wrong: {error}</span>}
-              {status === 'idle' && <span>Your generated page will appear here.</span>}
+              {(status === 'idle' || status === 'capturing') && <span>Your clone will appear here.</span>}
             </div>
           )}
-          {status === 'done' && html && (
+
+          {status === 'done' && html && !zip && (
             <div className="toolbar">
               <button onClick={copyCode}>⧉ Copy code</button>
               <button onClick={downloadCode}>⬇ Download .html</button>
               <button onClick={openInTab}>↗ Open in new tab</button>
-              <span className="size">{(html.length / 1024).toFixed(0)} KB · {html.split('\n').length} lines</span>
+              <span className="size">{(html.length / 1024).toFixed(0)} KB</span>
               {toast && <span className="toast">{toast}</span>}
             </div>
           )}
           {live && status === 'done' && (
             <div className="scorebar">
               <span className="score live">● LIVE</span>
-              <span className="meta">The real website running inside Twinframe · scroll, hover, click · edit it in the Code tab</span>
+              <span className="meta">The real website running inside Twinframe · scroll, hover, click</span>
             </div>
           )}
-          {scores.length > 0 && (
+          {scores.length > 0 && !live && (
             <div className="scorebar">
               <span className="score">{Math.max(...scores)}% match</span>
-              <span className="trail">{scores.join('% → ')}%</span>
-              {status === 'working' ? <span className="meta">{step}</span> : <span className="meta">Made by {model} · edit it in the Code tab</span>}
+              {scores.length > 1 && <span className="trail">{scores.join('% → ')}%</span>}
+              <span className="meta">{status === 'working' ? step : `Made by ${model}`}</span>
             </div>
           )}
         </section>
