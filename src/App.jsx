@@ -82,8 +82,8 @@ const SCOPES = [
   { id: 'site', label: '▦ Website', hint: 'Many pages of the site, as a .zip' },
 ]
 const METHODS = [
-  { id: 'exact', label: '⧉ Exact', hint: 'The real HTML, looks the same (3D becomes a picture)' },
-  { id: 'live', label: '▶ Live', hint: 'The real site running, 3D and animations work' },
+  { id: 'live', label: '▶ Live', hint: 'The real site running: 3D, animations, scroll effects all move' },
+  { id: 'exact', label: '⧉ Exact', hint: 'A frozen copy of the HTML: looks the same, but nothing moves' },
   { id: 'ai', label: '✦ AI', hint: 'AI writes new, clean code from the picture' },
 ]
 
@@ -124,7 +124,7 @@ function App() {
   const [recent, setRecent] = useState(() => JSON.parse(localStorage.getItem('tf-recent') || '[]'))
   // ----- your choices -----
   const [scope, setScope] = useState('page') // part | page | site
-  const [method, setMethod] = useState('exact') // exact | live | ai
+  const [method, setMethod] = useState('live') // live | exact | ai  (Live first: the real site, everything moves)
   const [screens, setScreens] = useState(null) // photos of each screen (for Part)
   const [screensDone, setScreensDone] = useState(false)
   const [pick, setPick] = useState(null) // { from, to } screens you chose
@@ -191,7 +191,7 @@ function App() {
       streamScreens(clean)
       setImage(`data:${data.mimeType};base64,${data.imageBase64}`)
       setStatus('idle')
-      if (method === 'ai' && mode === 'link') setMethod('exact')
+      if (method === 'ai' && mode === 'link') setMethod('live')
       // remember the last 5 links
       const next = [clean, ...recent.filter((r) => r !== clean)].slice(0, 5)
       setRecent(next)
@@ -605,7 +605,12 @@ function App() {
             <div className="scorebar">
               <span className="score">{Math.max(...scores)}% match</span>
               {scores.length > 1 && <span className="trail">{scores.join('% → ')}%</span>}
-              <span className="meta">{status === 'working' ? step : `Made by ${model}`}</span>
+              <span className="meta">{status === 'working' ? step : `Made by ${model} · frozen copy, nothing moves`}</span>
+              {status !== 'working' && captured && (
+                <button className="makelive" onClick={() => { setMethod('live'); resetResult(); setStatus('working'); cloneLive().then(() => setStatus('done'), (err) => { setError(err.message); setStatus('error') }) }}>
+                  ▶ Make it move (Live)
+                </button>
+              )}
             </div>
           )}
         </section>

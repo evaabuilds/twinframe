@@ -283,3 +283,6 @@ body, .panel, .frame, button, .step { transition: background-color 0.4s, border-
 .thumb.loading { display: grid; place-items: center; gap: 8px; min-height: 120px; cursor: default; opacity: 0.7; }
 .thumb.loading .orbit { transform: scale(0.6); }
 .picker, .sitelist { overflow-x: hidden; }
+.makelive { margin-left: auto; padding: 6px 14px; border-radius: 99px; border: 1px solid var(--cyan); background: transparent;
+             color: var(--cyan); font-weight: 700; cursor: pointer; box-shadow: 0 0 14px color-mix(in srgb, var(--cyan) 30%, transparent); }
+.makelive:hover { background: var(--cyan); color: var(--bg); }
