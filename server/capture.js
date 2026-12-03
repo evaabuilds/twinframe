@@ -210,8 +210,27 @@ async function openPage(url) {
   await page.setViewport({ width: 1280, height: 800 })
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
   await page.waitForNetworkIdle({ idleTime: 500, timeout: 6000 }).catch(() => {})
-  await new Promise((r) => setTimeout(r, 1200))
+  await waitForIntro(page)
   return { page, browser: { close: () => page.close().catch(() => {}) } } // "closing" now only closes the tab
+}
+
+// Many fancy sites play an intro ("loading…", text sliding in) and block scrolling while it plays.
+// We wait until scrolling works again (max ~7s), then 1.5s more so the reveal animation can finish.
+// Without this, the photo showed a half-loaded page.
+async function waitForIntro(page) {
+  for (let i = 0; i < 14; i++) {
+    const free = await page.evaluate(() => {
+      if (document.documentElement.scrollHeight <= innerHeight + 50) return true // short page: nothing to test
+      const y = scrollY
+      scrollTo(0, y + 150)
+      const moved = scrollY !== y
+      scrollTo(0, y)
+      return moved
+    }).catch(() => true)
+    if (free) break
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  await new Promise((r) => setTimeout(r, 1500))
 }
 
 // SECTIONS step 1: walk down the whole page one screen at a time and take a small photo of each screen,
