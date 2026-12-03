@@ -236,6 +236,23 @@ async function waitForIntro(page) {
     if (free) break
     await new Promise((r) => setTimeout(r, 500))
   }
+  // A loading screen has (almost) no readable text. Wait (max ~10s) until real text is visible.
+  // On a busy PC the intro takes longer, so the scroll test alone was not enough.
+  for (let i = 0; i < 20; i++) {
+    const chars = await page.evaluate(() => {
+      let n = 0
+      for (const e of document.querySelectorAll('h1,h2,h3,h4,p,a,span,li,button')) {
+        const own = [...e.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim()
+        if (!own) continue
+        const r = e.getBoundingClientRect(), cs = getComputedStyle(e)
+        if (r.bottom < 0 || r.top > innerHeight || r.width < 2 || cs.visibility === 'hidden' || +cs.opacity < 0.1) continue
+        n += own.length
+      }
+      return n
+    }).catch(() => 999)
+    if (chars >= 40) break
+    await new Promise((r) => setTimeout(r, 500))
+  }
   await new Promise((r) => setTimeout(r, 1500))
 }
 
