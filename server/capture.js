@@ -205,7 +205,11 @@ export function getBrowser() {
 async function openPage(url) {
   if (!/^https?:\/\//i.test(url)) throw new Error('Please give a full link starting with http:// or https://')
   const ready = takeSpare(url)
-  if (ready) return { page: ready, browser: { close: () => ready.close().catch(() => {}) } } // already loaded!
+  if (ready) { // already loaded! just go back to the top first
+    await scrollSlowly(ready, 0)
+    await new Promise((r) => setTimeout(r, 600))
+    return { page: ready, browser: { close: () => ready.close().catch(() => {}) } }
+  }
   const page = await (await getBrowser()).newPage()
   await page.setViewport({ width: 1280, height: 800 })
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
@@ -283,9 +287,14 @@ export async function captureScreens(url, onScreen = () => {}) {
       screens.push({ y: realY, title, imageBase64 })
       onScreen(screens[screens.length - 1]) // send this screen to the page right away (don't wait for all)
     }
+    // SPEED: this tab has now scrolled the whole page (all lazy pictures loaded). Keep it, so
+    // "Clone page" can reuse it instead of loading and scrolling the website again.
+    page.__tfScrolled = true
+    keepSpare(url, page)
     return { height, screens }
-  } finally {
+  } catch (err) {
     await browser.close()
+    throw err
   }
 }
 
@@ -307,8 +316,10 @@ export async function snapshotRange(url, y0, y1) {
 // and scroll animations load, then come back to the top and save everything.
 async function snapshotWholePage(page) {
   const height = await page.evaluate(() => document.documentElement.scrollHeight)
-  await scrollSlowly(page, height)
-  await new Promise((r) => setTimeout(r, 500))
+  if (!page.__tfScrolled) { // already scrolled by "screens"? then skip the trip down
+    await scrollSlowly(page, height)
+    await new Promise((r) => setTimeout(r, 500))
+  }
   await scrollSlowly(page, 0)
   await new Promise((r) => setTimeout(r, 900))
   const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })

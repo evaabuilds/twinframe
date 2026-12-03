@@ -75,9 +75,11 @@ function twinframeApi(apiKey) {
         // if some 3D picture got lost, try with the "backdrop" photo behind the page and keep the better one
         const target = { imageBase64: snap.imageBase64, mimeType: snap.mimeType }
         const plain = await renderAndScore({ html: snap.snapshotHtml, ...target })
+        snap.score = plain.score // send the score too, so the page doesn't have to check again
         if (plain.score < 92 && backdrop) {
           const html2 = withBackdrop(snap.snapshotHtml, backdrop, '#000')
-          if ((await renderAndScore({ html: html2, ...target })).score > plain.score) snap.snapshotHtml = html2
+          const second = await renderAndScore({ html: html2, ...target })
+          if (second.score > plain.score) { snap.snapshotHtml = html2; snap.score = second.score }
         }
         return snap
       })

@@ -161,7 +161,7 @@ function App() {
   }
   function resetAll() {
     resetResult()
-    streamId.current++
+    streamId.current++; screensFor.current = null
     setImage(null); setFile(null); setCaptured(null); setScreens(null); setScreensDone(false); setPick(null); setPages(null); setTicked([])
     setMoreOpen(false); setStatus('idle')
   }
@@ -188,8 +188,11 @@ function App() {
       // SPEED: while you look at the photo, quietly start "scroll all screens" and "find pages".
       // When you later click Part or Website, the answer is often already ready.
       const later = (path) => { const job = api(path, { url: clean }); job.catch(() => {}); return job }
-      early.current = { url: clean, pages: later('/api/pages') }
-      streamScreens(clean)
+      // Order matters: first save the whole page (it reuses the tab that just opened the site),
+      // then scroll through the screens. Doing both at once made both slow.
+      const page = later('/api/snapshot-page')
+      early.current = { url: clean, pages: later('/api/pages'), page }
+      page.finally(() => { if (early.current.url === clean) streamScreens(clean) })
       setImage(`data:${data.mimeType};base64,${data.imageBase64}`)
       setStatus('idle')
       if (method === 'ai' && mode === 'link') setMethod('live')
@@ -223,7 +226,10 @@ function App() {
   }
   // STREAM the screen photos: each one shows up the moment the robot takes it.
   const streamId = useRef(0)
+  const screensFor = useRef(null)
   async function streamScreens(link) {
+    if (screensFor.current === link) return // already started for this link
+    screensFor.current = link
     const me = ++streamId.current // if a new link is opened, the old stream is ignored
     setScreens([]); setScreensDone(false)
     try {
@@ -285,13 +291,19 @@ function App() {
       setStep(`Cutting out screens ${range.from + 1}–${range.to + 1}…`)
       snap = await api('/api/snapshot-range', { url: captured.url, ...rangeY })
     } else {
-      setStep('Scrolling the whole page and saving it…')
-      snap = await api('/api/snapshot-page', { url: captured.url })
+      setStep('Saving the whole page…')
+      // SPEED: usually this was already started in the background right after the screens finished
+      const ready = early.current.url === captured.url && early.current.page
+      if (ready) early.current.page = null // a saved page can be used once (edits change it)
+      snap = await (ready || api('/api/snapshot-page', { url: captured.url }))
     }
     setHtml(snap.snapshotHtml)
-    setStep('Checking how close it looks…')
-    const check = await api('/api/score', { html: snap.snapshotHtml, imageBase64: snap.imageBase64, mimeType: snap.mimeType })
-    setScores([check.score])
+    let score = snap.score
+    if (score == null) {
+      setStep('Checking how close it looks…')
+      score = (await api('/api/score', { html: snap.snapshotHtml, imageBase64: snap.imageBase64, mimeType: snap.mimeType })).score
+    }
+    setScores([score])
     setModel(scope === 'part' && range ? `exact copy · screens ${range.from + 1}–${range.to + 1}` : 'exact copy · whole page')
   }
 
