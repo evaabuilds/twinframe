@@ -38,8 +38,8 @@
 @keyframes pulse { 50% { opacity: 0.3; } }
 
 /* ---------- the two panels ---------- */
-.panels { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 24px 32px 32px; }
-.panel { display: flex; flex-direction: column; min-height: 0; }
+.panels { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; padding: 24px 32px 32px; }
+.panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .panel-head h2 { margin: 0; font-size: 14px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
 .tag { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--violet); border: 1px solid rgba(139, 92, 255, 0.4);
@@ -77,3 +77,26 @@
 .orbit { width: 54px; height: 54px; border-radius: 50%; border: 1px solid var(--line); position: relative; animation: spin 3s linear infinite; }
 .orbit span { position: absolute; top: -4px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%;
               background: var(--pink); box-shadow: 0 0 12px var(--pink); }
+
+/* ---------- step 3: generate button, tabs, result ---------- */
+.generate {
+  position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+  padding: 12px 26px; border-radius: 99px; border: none; font-weight: 700; font-size: 15px; color: #05060f;
+  background: linear-gradient(90deg, var(--cyan), var(--violet), var(--pink)); background-size: 200% 100%;
+  box-shadow: 0 0 30px rgba(139, 92, 255, 0.5); animation: shine 4s linear infinite;
+}
+.generate:hover { box-shadow: 0 0 45px rgba(34, 228, 255, 0.7); }
+.generate:disabled { opacity: 0.85; cursor: wait; }
+@keyframes shine { to { background-position: 200% 0; } }
+
+.tabs { margin-left: auto; display: flex; gap: 4px; padding: 3px; border-radius: 99px; border: 1px solid var(--line); }
+.tabs button { border: none; background: none; color: var(--muted); padding: 4px 14px; border-radius: 99px; font-size: 13px; }
+.tabs button.on { background: rgba(139, 92, 255, 0.25); color: var(--text); }
+
+.result { display: block; width: 100%; background: #fff; padding: 0; overflow: hidden; }
+.result iframe { width: 1280px; border: 0; transform-origin: top left; background: #fff; }
+.code { margin: 0; display: block; overflow: auto; padding: 18px; font-family: 'JetBrains Mono', monospace;
+        font-size: 12.5px; line-height: 1.55; color: #b9c2ff; white-space: pre-wrap; text-align: left; }
+.orbit.fast { animation-duration: 0.9s; }
+.err { color: var(--pink); padding: 0 20px; text-align: center; }
+.meta { margin: 8px 2px 0; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--muted); }
