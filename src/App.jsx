@@ -427,7 +427,7 @@ function App() {
               style={{ background: `linear-gradient(135deg, ${t.colors.join(', ')})` }} />
           ))}
         </div>
-        <span className={live ? 'status live' : 'status'}><i /> {live ? 'LIVE MIRROR · :5174' : busy ? 'PROCESSING' : 'SYSTEM READY'}</span>
+        <span className={live ? 'status live' : 'status'}><i /> {live ? 'LIVE MIRROR' : busy ? 'PROCESSING' : 'SYSTEM READY'}</span>
       </header>
 
       <nav className="pipeline" aria-label="Steps">

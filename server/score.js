@@ -4,7 +4,7 @@ import puppeteer from 'puppeteer'
 
 let browserPromise = null // keep one robot browser open, starting Chrome every time is slow
 function getBrowser() {
-  if (!browserPromise) browserPromise = puppeteer.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] })
+  if (!browserPromise) browserPromise = puppeteer.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist', ...(process.env.TF_CHROME_NO_SANDBOX ? ['--no-sandbox', '--disable-setuid-sandbox'] : [])] })
   return browserPromise
 }
 

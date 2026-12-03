@@ -103,5 +103,15 @@ function twinframeApi(apiKey) {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '') // reads .env.local (without the VITE_ prefix rule)
   if (env.MIMO_API_KEY) process.env.MIMO_API_KEY = env.MIMO_API_KEY // optional paid model, see server/gemini.js
-  return { plugins: [react(), twinframeApi(env.GEMINI_API_KEY)] }
+  // server settings (TF_...) from .env.local, so the same code runs on your PC and on a VPS
+  for (const [k, v] of Object.entries(env)) if (k.startsWith('TF_')) process.env[k] = v
+  return {
+    plugins: [react(), twinframeApi(env.GEMINI_API_KEY)],
+    server: {
+      port: +env.TF_PORT || 5173, // TF_PORT: which port the app uses
+      strictPort: true, // if that port is busy, stop with an error instead of silently taking another one
+      host: env.TF_HOST || 'localhost', // TF_HOST=127.0.0.1 on a VPS (Nginx in front)
+      allowedHosts: env.TF_ALLOWED_HOSTS ? env.TF_ALLOWED_HOSTS.split(',') : undefined, // your domain / IP
+    },
+  }
 })

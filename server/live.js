@@ -9,7 +9,11 @@ import http from 'node:http'
 const S = (globalThis.__twinframeLive ??= { target: null, mainPath: '/', editedHtml: null, started: false })
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0 Safari/537.36'
 
-export const LIVE_PORT = 5174
+// Ports and address can be changed with settings in .env.local (needed on a server/VPS):
+//   TF_LIVE_PORT=5174                       which port the mirror listens on (on this machine only)
+//   TF_LIVE_PUBLIC_URL=https://my-vps:8444  the address the BROWSER uses to reach the mirror
+export const livePort = () => +process.env.TF_LIVE_PORT || 5174
+const livePublic = () => (process.env.TF_LIVE_PUBLIC_URL || `http://localhost:${livePort()}`).replace(/\/$/, '')
 
 // A tiny script we add to the page so it opens already scrolled to the part you chose.
 const jumpScript = (y) => `<script>addEventListener('load',()=>setTimeout(()=>scrollTo({top:${y},behavior:'instant'}),1200))</script>`
@@ -22,7 +26,7 @@ export function setLiveSite(url, scrollY = 0) {
   S.target = u.origin
   S.mainPath = u.pathname + u.search
   S.editedHtml = null
-  return `http://localhost:${LIVE_PORT}${S.mainPath}`
+  return `${livePublic()}${S.mainPath}`
 }
 export function setLiveHtml(html) { S.editedHtml = html }
 export async function getLiveHtml() {
@@ -37,7 +41,7 @@ export function startLiveServer() {
   if (S.started) return
   S.started = true
   http.createServer((req, res) => S.handler(req, res))
-    .on('error', (e) => console.warn('[twinframe] live mirror:', e.message)).listen(LIVE_PORT, '127.0.0.1')
+    .on('error', (e) => console.warn('[twinframe] live mirror:', e.message)).listen(livePort(), '127.0.0.1')
 }
 
 async function handle(req, res) {
@@ -54,7 +58,7 @@ async function handle(req, res) {
       for (const [k, v] of up.headers) {
         // drop headers that would block the page from showing inside our preview, or that no longer fit
         if (['content-encoding', 'content-length', 'transfer-encoding', 'x-frame-options', 'content-security-policy', 'strict-transport-security', 'set-cookie'].includes(k)) continue
-        if (k === 'location') { res.setHeader(k, v.replace(S.target, `http://localhost:${LIVE_PORT}`)); continue }
+        if (k === 'location') { res.setHeader(k, v.replace(S.target, livePublic())); continue }
         res.setHeader(k, v)
       }
       const buf = Buffer.from(await up.arrayBuffer())

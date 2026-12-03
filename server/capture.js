@@ -193,7 +193,9 @@ export function getBrowser() {
       headless: true,
       // several tabs work at the same time, so tell Chrome NOT to slow down the tabs that are "in the back"
       args: ['--enable-webgl', '--ignore-gpu-blocklist', '--disable-background-timer-throttling',
-        '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'],
+        '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+        // on a Linux server that runs as root, Chrome needs this (set TF_CHROME_NO_SANDBOX=1)
+        ...(process.env.TF_CHROME_NO_SANDBOX ? ['--no-sandbox', '--disable-setuid-sandbox'] : [])],
     })
     g.__tfRobot.then((b) => b.on('disconnected', () => { g.__tfRobot = null }))
   }
