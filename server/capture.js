@@ -23,8 +23,6 @@ export async function captureUrl(url) {
     await page.goto(url, { waitUntil: 'networkidle2', timeout: 45000 }).catch(() => {}) // slow sites: use what loaded
     await new Promise((r) => setTimeout(r, 2500)) // let animations and 3D scenes draw
 
-    const shot = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })
-
     // Look inside the page (this function runs in the website itself).
     const facts = await page.evaluate((libs) => {
       const scripts = [...document.scripts].map((s) => s.src).filter(Boolean)
@@ -74,8 +72,12 @@ export async function captureUrl(url) {
       }
     }, LIBRARIES.map((l) => ({ name: l.name, test: l.test.source, global: l.global })))
 
+    await new Promise((r) => setTimeout(r, 1500)) // a little more time for slow 3D scenes
+    // screenshot, backdrop and snapshot are taken one right after another, so they show the same moment
+    const shot = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })
+    const backdrop = await takeBackdrop(page)
     const snapshotHtml = await takeSnapshot(page)
-    return { imageBase64: shot, mimeType: 'image/jpeg', facts, snapshotHtml }
+    return { imageBase64: shot, mimeType: 'image/jpeg', facts, snapshotHtml, backdrop }
   } finally {
     await browser.close()
   }
@@ -87,15 +89,35 @@ export async function captureUrl(url) {
 //  - a <base> tag so images, fonts and CSS still load from the original site
 //  - <canvas> 3D can't be saved as code, so we freeze each canvas as a picture
 async function takeSnapshot(page) {
-  return page.evaluate(() => {
+  // 3D (WebGL) canvases usually give a BLANK picture with toDataURL(), because the browser
+  // clears them after drawing. So we photograph each visible canvas straight off the screen instead.
+  const boxes = await page.evaluate(() => [...document.querySelectorAll('canvas')].map((c, i) => {
+    c.dataset.tfIndex = i
+    const r = c.getBoundingClientRect()
+    return { i, x: Math.max(0, r.left), y: Math.max(0, r.top), w: Math.min(r.width, innerWidth - Math.max(0, r.left)), h: Math.min(r.height, innerHeight - Math.max(0, r.top)) }
+  }).filter((b) => b.w > 20 && b.h > 20))
+  const photos = {}
+  if (boxes.length) {
+    // hide everything except the canvases for a moment, so text on top of the 3D is not baked into the photo
+    await page.addStyleTag({ content: 'body *{visibility:hidden!important} canvas{visibility:visible!important} html,body{background:transparent!important}' }).then((h) => h.evaluate((el) => el.id = 'tf-hide'))
+    for (const b of boxes) {
+      try { photos[b.i] = await page.screenshot({ type: 'png', encoding: 'base64', omitBackground: true, clip: { x: b.x, y: b.y, width: b.w, height: b.h } }) } catch { /* skip */ }
+    }
+    await page.evaluate(() => document.getElementById('tf-hide')?.remove())
+  }
+  return page.evaluate((photos) => {
     // freeze canvases (3D / animations) into images before we copy the page
     for (const c of document.querySelectorAll('canvas')) {
       try {
+        const cs = getComputedStyle(c)
         const img = document.createElement('img')
-        img.src = c.toDataURL('image/png')
-        img.style.cssText = getComputedStyle(c).cssText || ''
-        img.style.width = c.clientWidth + 'px'
-        img.style.height = c.clientHeight + 'px'
+        img.src = photos[c.dataset.tfIndex] ? 'data:image/png;base64,' + photos[c.dataset.tfIndex] : c.toDataURL('image/png')
+        img.className = c.className
+        for (const k of ['position', 'top', 'left', 'right', 'bottom', 'zIndex', 'transform', 'pointerEvents', 'display', 'inset']) img.style[k] = cs[k]
+        // a full-screen canvas should stay full-screen, even if the preview window is taller
+        img.style.width = c.clientWidth >= innerWidth - 2 ? '100vw' : c.clientWidth + 'px'
+        img.style.height = c.clientHeight >= innerHeight - 2 ? '100vh' : c.clientHeight + 'px'
+        img.style.objectFit = 'cover'
         c.replaceWith(img)
       } catch { /* some canvases refuse to be copied, leave them */ }
     }
@@ -116,7 +138,25 @@ async function takeSnapshot(page) {
     base.href = location.href
     head.prepend(base)
     return '<!DOCTYPE html>\n' + doc.outerHTML
-  })
+  }, photos)
+}
+
+// BACKDROP: a photo of the first screen with all text made invisible.
+// Some sites draw their 3D in places we can't copy (hidden "shadow" parts of the page).
+// If the normal snapshot scores low, we put this photo behind it, so the 3D picture still shows
+// while the text stays real, editable HTML on top.
+async function takeBackdrop(page) {
+  const h = await page.addStyleTag({ content: '*{color:transparent!important;text-shadow:none!important;-webkit-text-stroke:0!important} input::placeholder{color:transparent!important}' })
+  await new Promise((r) => setTimeout(r, 150))
+  const img = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })
+  await h.evaluate((el) => el.remove())
+  return img
+}
+
+export function withBackdrop(html, backdropBase64, pageBg = '#000') {
+  // the photo covers the first screen; below it the page's own background colour continues
+  const css = `<style id="tf-backdrop">html{background:${pageBg} url(data:image/jpeg;base64,${backdropBase64}) top center/100% auto no-repeat!important}body{background:transparent!important}</style>`
+  return html.replace(/<\/head>/i, css + '</head>')
 }
 
 // Turn the facts into plain sentences for the AI.

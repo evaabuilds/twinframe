@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { generateFromScreenshot, improveCode } from './server/gemini.js'
 import { renderAndScore } from './server/score.js'
-import { captureUrl, describeFacts } from './server/capture.js'
+import { captureUrl, describeFacts, withBackdrop } from './server/capture.js'
 
 // A tiny "backend" living inside the dev server.
 // The browser sends the screenshot to /api/generate, this code adds the secret key
@@ -19,7 +19,16 @@ function twinframeApi(apiKey) {
         res.setHeader('Content-Type', 'application/json')
         try {
           const { url } = JSON.parse(body)
-          const result = await captureUrl(url)
+          const { backdrop, ...result } = await captureUrl(url)
+          // Check how close the snapshot is. If some 3D picture got lost, try again with the
+          // "backdrop" photo behind the page, and keep whichever version matches better.
+          const target = { imageBase64: result.imageBase64, mimeType: result.mimeType }
+          const plain = await renderAndScore({ html: result.snapshotHtml, ...target })
+          if (plain.score < 92 && backdrop) {
+            const html2 = withBackdrop(result.snapshotHtml, backdrop, /rgba\(.*,\s*0\)/.test(result.facts.pageBg) ? '#000' : result.facts.pageBg)
+            const backed = await renderAndScore({ html: html2, ...target })
+            if (backed.score > plain.score) result.snapshotHtml = html2
+          }
           res.end(JSON.stringify({ ...result, pageInfo: describeFacts(result.facts) }))
         } catch (err) {
           res.statusCode = 500
