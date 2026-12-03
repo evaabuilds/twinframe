@@ -282,3 +282,4 @@ button.step:hover { border-color: var(--violet); }
 body, .panel, .frame, button, .step { transition: background-color 0.4s, border-color 0.4s, color 0.4s; }
 .thumb.loading { display: grid; place-items: center; gap: 8px; min-height: 120px; cursor: default; opacity: 0.7; }
 .thumb.loading .orbit { transform: scale(0.6); }
+.picker, .sitelist { overflow-x: hidden; }
