@@ -75,6 +75,9 @@ function App() {
   const [captured, setCaptured] = useState(null) // { imageBase64, mimeType, pageInfo, facts } from a link
   const [live, setLive] = useState(null) // { url, reload } when the real site runs live in the preview
   const [toast, setToast] = useState('')
+  const [screens, setScreens] = useState(null) // photos of each screen of a long page
+  const [pick, setPick] = useState(null) // { from, to } = which screens you chose
+  const [picking, setPicking] = useState(false) // is the section chooser open?
   const previewHtml = useDeferredValue(html)
 
   // The code you take away. For the live clone we add a <base> tag pointing at the real site,
@@ -101,6 +104,37 @@ function App() {
     if (w) { w.document.write(exportHtml()); w.document.close() }
   }
 
+  // SECTIONS: load a photo of every screen of the page, so you can pick a part.
+  async function loadScreens() {
+    setPicking(true)
+    if (screens) return
+    setStep('Scrolling through the whole page…')
+    try {
+      const data = await api('/api/screens', { url: captured.url })
+      setScreens(data.screens)
+    } catch (err) {
+      setError(err.message)
+      setPicking(false)
+    }
+  }
+  // First click = start, second click = end. Clicking again starts a new choice.
+  function choose(i) {
+    if (!pick || pick.to !== null) setPick({ from: i, to: null })
+    else setPick({ from: Math.min(pick.from, i), to: Math.max(pick.from, i) })
+  }
+  const range = pick && screens ? { from: pick.from, to: pick.to ?? pick.from } : null
+  const rangeY = range ? { y0: screens[range.from].y, y1: screens[range.to].y + 800 } : null
+
+  // Put the photos of the chosen screens one under another, as one tall picture (for the AI).
+  async function stitchedPicture() {
+    const list = screens.slice(range.from, Math.min(range.to, range.from + 2) + 1) // at most 3 screens, so the AI can still read it
+    const imgs = await Promise.all(list.map((sc) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.src = 'data:image/jpeg;base64,' + sc.imageBase64 })))
+    const canvas = document.createElement('canvas')
+    canvas.width = 1280; canvas.height = 800 * imgs.length
+    imgs.forEach((im, i) => canvas.getContext('2d').drawImage(im, 0, i * 800, 1280, 800))
+    return canvas.toDataURL('image/jpeg', 0.85).split(',')[1]
+  }
+
   // Which step of the pipeline are we on? (lights up the bar under the header)
   const stage = status === 'done' ? 4 : status === 'working' ? 3 : (image || captured) ? 2 : status === 'capturing' ? 1 : 0 // while you type in the code, the preview catches up smoothly
 
@@ -117,6 +151,7 @@ function App() {
   }
 
   function clearAll() {
+    setScreens(null); setPick(null); setPicking(false)
     setImage(null)
     setFile(null)
     setCaptured(null)
@@ -150,6 +185,7 @@ function App() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
       setCaptured({ ...data, url: url.trim() })
+      setScreens(null); setPick(null); setPicking(false)
       setLive(null)
       setFile(null)
       setImage(`data:${data.mimeType};base64,${data.imageBase64}`)
@@ -175,7 +211,9 @@ function App() {
     setError('')
     setScores([])
     try {
-      const source = captured
+      const source = captured && range
+        ? { imageBase64: await stitchedPicture(), mimeType: 'image/jpeg', pageInfo: captured.pageInfo }
+        : captured
         ? { imageBase64: captured.imageBase64, mimeType: captured.mimeType, pageInfo: captured.pageInfo }
         : { imageBase64: await toBase64(file), mimeType: file.type }
 
@@ -219,7 +257,7 @@ function App() {
     setScores([])
     try {
       setStep('Starting the live mirror…')
-      const data = await api('/api/live', { url: captured.url })
+      const data = await api('/api/live', { url: captured.url, scrollY: rangeY?.y0 || 0 })
       setHtml(data.html)
       setLive({ url: data.liveUrl, reload: 0 })
       setModel('the real website, running live')
@@ -248,11 +286,15 @@ function App() {
     setError('')
     setScores([])
     try {
-      setStep('Loading the exact snapshot…')
-      setHtml(captured.snapshotHtml)
-      const check = await api('/api/score', { html: captured.snapshotHtml, imageBase64: captured.imageBase64, mimeType: captured.mimeType })
+      let snap = captured
+      if (rangeY) {
+        setStep(`Cutting out screens ${range.from + 1}–${range.to + 1}…`)
+        snap = await api('/api/snapshot-range', { url: captured.url, ...rangeY })
+      } else setStep('Loading the exact snapshot…')
+      setHtml(snap.snapshotHtml)
+      const check = await api('/api/score', { html: snap.snapshotHtml, imageBase64: snap.imageBase64, mimeType: snap.mimeType })
       setScores([check.score])
-      setModel('the real page (exact snapshot)')
+      setModel(range ? `the real page, screens ${range.from + 1}–${range.to + 1} (exact snapshot)` : 'the real page (exact snapshot)')
       setView('preview')
       setStatus('done')
     } catch (err) {
@@ -315,6 +357,9 @@ function App() {
               {captured.facts.libraries.map((l) => <span key={l} className="chip hot">{l}</span>)}
               {captured.facts.webgl && <span className="chip hot">3D canvas</span>}
               {captured.facts.fonts.map((f) => <span key={f} className="chip">{f}</span>)}
+              <button className={picking ? 'chip pickbtn on' : 'chip pickbtn'} onClick={() => (picking ? setPicking(false) : loadScreens())}>
+                {picking ? '✓ Done choosing' : range ? `☰ Screens ${range.from + 1}–${range.to + 1}` : '☰ Choose sections'}
+              </button>
             </div>
           )}
           {status === 'capturing' ? (
@@ -322,9 +367,31 @@ function App() {
               <div className="orbit fast" aria-hidden="true"><span /></div>
               <span>Opening the website in a robot browser…</span>
             </div>
+          ) : picking ? (
+            <div className="frame picker">
+              {!screens ? (
+                <div className="empty"><div className="orbit fast" aria-hidden="true"><span /></div><span>{step || 'Scrolling through the whole page…'}</span></div>
+              ) : (
+                <>
+                  <p className="pick-help">
+                    {!pick ? 'Click the FIRST screen you want…' : pick.to === null ? 'Now click the LAST screen (or the same one again).' : `Screens ${range.from + 1} to ${range.to + 1} chosen · click to choose again`}
+                    {pick && <button className="linklike" onClick={() => setPick(null)}>Whole page</button>}
+                  </p>
+                  <div className="thumbs">
+                    {screens.map((sc, i) => (
+                      <button key={i} className={range && i >= range.from && i <= range.to ? 'thumb in' : 'thumb'} onClick={() => choose(i)}>
+                        <img src={'data:image/jpeg;base64,' + sc.imageBase64} alt={'Screen ' + (i + 1)} />
+                        <span><b>{String(i + 1).padStart(2, '0')}</b> {sc.title || 'Screen ' + (i + 1)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           ) : image ? (
             <div className="frame shot">
-              <img src={image} alt="Your screenshot" />
+              <img src={range ? 'data:image/jpeg;base64,' + screens[range.from].imageBase64 : image} alt="Your screenshot" />
+              {range && <span className="rangebadge">Screens {range.from + 1}–{range.to + 1} of {screens.length}</span>}
               {status === 'working' && <div className="scan" aria-hidden="true" />}
               <button className="ghost" onClick={clearAll}>Remove</button>
               <div className="actions">

@@ -92,13 +92,13 @@ export async function captureUrl(url) {
 //  - scripts removed (they often break outside their own website, and we don't want to run unknown code)
 //  - a <base> tag so images, fonts and CSS still load from the original site
 //  - <canvas> 3D can't be saved as code, so we freeze each canvas as a picture
-async function takeSnapshot(page) {
+async function takeSnapshot(page, range = null) {
   // 3D (WebGL) canvases usually give a BLANK picture with toDataURL(), because the browser
   // clears them after drawing. So we photograph each visible canvas straight off the screen instead.
   const boxes = await page.evaluate(() => [...document.querySelectorAll('canvas')].map((c, i) => {
     c.dataset.tfIndex = i
     const r = c.getBoundingClientRect()
-    return { i, x: Math.max(0, r.left), y: Math.max(0, r.top), w: Math.min(r.width, innerWidth - Math.max(0, r.left)), h: Math.min(r.height, innerHeight - Math.max(0, r.top)) }
+    return { i, x: Math.max(0, r.left) + scrollX, y: Math.max(0, r.top) + scrollY, /* screenshot clips count from the top of the whole page */ w: Math.min(r.width, innerWidth - Math.max(0, r.left)), h: Math.min(r.height, innerHeight - Math.max(0, r.top)) }
   }).filter((b) => b.w > 20 && b.h > 20))
   const photos = {}
   if (boxes.length) {
@@ -109,7 +109,22 @@ async function takeSnapshot(page) {
     }
     await page.evaluate(() => document.getElementById('tf-hide')?.remove())
   }
-  return page.evaluate((photos) => {
+  return page.evaluate((photos, range) => {
+    // SECTIONS: if you picked only part of the page, mark every block that sits completely
+    // outside that part, so we can cut it out. Fixed/sticky things (menus, 3D backgrounds) always stay.
+    if (range) {
+      const walk = (el) => {
+        for (const ch of [...el.children]) {
+          const cs = getComputedStyle(ch)
+          if (cs.position === 'fixed' || cs.position === 'sticky') continue
+          const r = ch.getBoundingClientRect()
+          const top = r.top + scrollY, bottom = r.bottom + scrollY
+          if (r.height > 0 && (bottom <= range.y0 || top >= range.y1)) ch.setAttribute('data-tf-cut', '')
+          else walk(ch)
+        }
+      }
+      walk(document.body)
+    }
     // freeze canvases (3D / animations) into images before we copy the page
     for (const c of document.querySelectorAll('canvas')) {
       try {
@@ -126,6 +141,7 @@ async function takeSnapshot(page) {
       } catch { /* some canvases refuse to be copied, leave them */ }
     }
     const doc = document.documentElement.cloneNode(true)
+    doc.querySelectorAll('[data-tf-cut]').forEach((e) => e.remove())
     doc.querySelectorAll('script, noscript, link[rel=preload], link[rel=modulepreload], link[rel=prefetch]').forEach((e) => e.remove())
     // remove inline event handlers like onclick="..."
     doc.querySelectorAll('*').forEach((el) => [...el.attributes].forEach((a) => { if (/^on/i.test(a.name)) el.removeAttribute(a.name) }))
@@ -142,7 +158,82 @@ async function takeSnapshot(page) {
     base.href = location.href
     head.prepend(base)
     return '<!DOCTYPE html>\n' + doc.outerHTML
-  }, photos)
+  }, photos, range)
+}
+
+// Scroll down slowly (like a person), so scroll animations and lazy pictures wake up on the way.
+async function scrollSlowly(page, y) {
+  await page.evaluate(async (target) => {
+    while (Math.abs(scrollY - target) > 5) {
+      const before = scrollY
+      scrollBy(0, Math.sign(target - scrollY) * Math.min(400, Math.abs(target - scrollY)))
+      await new Promise((r) => setTimeout(r, 120))
+      if (scrollY === before) break // reached the end of the page
+    }
+  }, y)
+}
+
+async function openPage(url) {
+  if (!/^https?:\/\//i.test(url)) throw new Error('Please give a full link starting with http:// or https://')
+  const browser = await puppeteer.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] })
+  const page = await browser.newPage()
+  await page.setViewport({ width: 1280, height: 800 })
+  await page.goto(url, { waitUntil: 'networkidle2', timeout: 45000 }).catch(() => {})
+  await new Promise((r) => setTimeout(r, 2500))
+  return { browser, page }
+}
+
+// SECTIONS step 1: walk down the whole page one screen at a time and take a small photo of each screen,
+// so you can see the long page in pieces and choose which part you want.
+export async function captureScreens(url) {
+  const { browser, page } = await openPage(url)
+  try {
+    const height = await page.evaluate(() => document.documentElement.scrollHeight)
+    const screens = []
+    for (let y = 0; y < height && screens.length < 16; y += 800) {
+      await scrollSlowly(page, y)
+      await new Promise((r) => setTimeout(r, 900))
+      const realY = await page.evaluate(() => scrollY)
+      if (screens.length && realY === screens[screens.length - 1].y) break
+      const title = await page.evaluate(() => {
+        // the biggest visible text on this screen is usually its title
+        let best = null, size = 0
+        for (const e of document.querySelectorAll('h1,h2,h3,h4,p,span,div')) {
+          const own = [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').trim()
+          if (own.length < 3) continue
+          const r = e.getBoundingClientRect(), cs = getComputedStyle(e)
+          if (r.bottom < 0 || r.top > innerHeight || r.width < 20 || r.height < 10 || cs.visibility === 'hidden' || +cs.opacity === 0) continue
+          // skip menus/footers that stay fixed on every screen
+          let fixed = false
+          for (let x = e; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'fixed') { fixed = true; break }
+          if (fixed) continue
+          const fs = parseFloat(cs.fontSize)
+          if (fs > size) { size = fs; best = e }
+        }
+        const h = best && (best.closest('h1,h2,h3') || best)
+        return h ? h.innerText.replace(/\s+/g, ' ').trim().slice(0, 50) : ''
+      })
+      const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 70, encoding: 'base64' })
+      screens.push({ y: realY, title, imageBase64 })
+    }
+    return { height, screens }
+  } finally {
+    await browser.close()
+  }
+}
+
+// SECTIONS step 2: exact snapshot of only the part you picked (from y0 to y1 on the page).
+export async function snapshotRange(url, y0, y1) {
+  const { browser, page } = await openPage(url)
+  try {
+    await scrollSlowly(page, y0)
+    await new Promise((r) => setTimeout(r, 1500))
+    const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })
+    const snapshotHtml = await takeSnapshot(page, { y0, y1 })
+    return { imageBase64, mimeType: 'image/jpeg', snapshotHtml }
+  } finally {
+    await browser.close()
+  }
 }
 
 // BACKDROP: a photo of the first screen with all text made invisible.

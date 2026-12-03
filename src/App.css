@@ -175,3 +175,24 @@ textarea.code:focus { border-color: var(--violet); }
 .details .list { display: flex; flex-wrap: wrap; gap: 6px; }
 .details .list h3 { width: 100%; }
 .score.live { background: linear-gradient(90deg, #ffb13d, #ff4f7b); box-shadow: 0 0 18px rgba(255, 120, 80, 0.4); }
+
+/* ---------- v0.3: choose sections of a long page ---------- */
+.pickbtn { cursor: pointer; background: rgba(34, 228, 255, 0.08); color: var(--cyan); border-color: rgba(34, 228, 255, 0.45); }
+.pickbtn:hover, .pickbtn.on { background: var(--cyan); color: #05060f; }
+.picker { display: block; overflow: auto; padding: 16px; max-height: 70vh; }
+.picker .empty { height: 100%; min-height: 400px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.pick-help { margin: 0 0 12px; font-size: 13.5px; color: var(--text); display: flex; gap: 12px; align-items: center; }
+.linklike { background: none; border: none; color: var(--pink); text-decoration: underline; font-size: 13px; cursor: pointer; }
+.thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.thumb { padding: 0; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; background: #000; cursor: pointer;
+         text-align: left; color: var(--muted); transition: 0.2s; position: relative; }
+.thumb img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; opacity: 0.75; transition: 0.2s; }
+.thumb span { display: block; padding: 6px 9px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(5, 6, 15, 0.9); }
+.thumb b { font-family: 'JetBrains Mono', monospace; color: var(--violet); margin-right: 4px; }
+.thumb:hover { border-color: var(--violet); }
+.thumb:hover img { opacity: 1; }
+.thumb.in { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(34, 228, 255, 0.25), 0 0 22px rgba(34, 228, 255, 0.25); color: var(--text); }
+.thumb.in img { opacity: 1; }
+.thumb.in b { color: var(--cyan); }
+.rangebadge { position: absolute; top: 14px; left: 14px; padding: 5px 12px; border-radius: 99px; font-size: 12px; font-weight: 600;
+              background: rgba(5, 6, 15, 0.8); color: var(--cyan); border: 1px solid rgba(34, 228, 255, 0.5); }

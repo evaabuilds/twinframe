@@ -11,7 +11,12 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 
 export const LIVE_PORT = 5174
 
-export function setLiveSite(url) {
+// A tiny script we add to the page so it opens already scrolled to the part you chose.
+const jumpScript = (y) => `<script>addEventListener('load',()=>setTimeout(()=>scrollTo({top:${y},behavior:'instant'}),1200))</script>`
+function withJump(html) { return S.scrollY > 0 ? html.replace(/<\/body>/i, jumpScript(S.scrollY) + '</body>') : html }
+
+export function setLiveSite(url, scrollY = 0) {
+  S.scrollY = Math.max(0, Math.round(+scrollY || 0))
   const u = new URL(url)
   if (!/^https?:$/.test(u.protocol)) throw new Error('Only http/https links')
   S.target = u.origin
@@ -27,14 +32,21 @@ export async function getLiveHtml() {
 }
 
 export function startLiveServer() {
+  // the newest version of the handler is always used, even after Vite reloads this file
+  S.handler = handle
   if (S.started) return
   S.started = true
-  http.createServer(async (req, res) => {
+  http.createServer((req, res) => S.handler(req, res))
+    .on('error', (e) => console.warn('[twinframe] live mirror:', e.message)).listen(LIVE_PORT, '127.0.0.1')
+}
+
+async function handle(req, res) {
+  {
     if (!S.target) { res.statusCode = 404; return res.end('No live site yet') }
     try {
       if (S.editedHtml && req.url === S.mainPath) {
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
-        return res.end(S.editedHtml)
+        return res.end(withJump(S.editedHtml))
       }
       const body = ['GET', 'HEAD'].includes(req.method) ? undefined : await new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))) })
       const up = await fetch(S.target + req.url, { method: req.method, body, redirect: 'manual', headers: { 'User-Agent': UA, Accept: req.headers.accept || '*/*', 'Content-Type': req.headers['content-type'] || '' } })
@@ -45,10 +57,12 @@ export function startLiveServer() {
         if (k === 'location') { res.setHeader(k, v.replace(S.target, `http://localhost:${LIVE_PORT}`)); continue }
         res.setHeader(k, v)
       }
-      res.end(Buffer.from(await up.arrayBuffer()))
+      const buf = Buffer.from(await up.arrayBuffer())
+      if (req.url === S.mainPath && S.scrollY > 0) return res.end(withJump(buf.toString('utf8')))
+      res.end(buf)
     } catch (err) {
       res.statusCode = 502
       res.end('Mirror error: ' + err.message)
     }
-  }).on('error', (e) => console.warn('[twinframe] live mirror:', e.message)).listen(LIVE_PORT, '127.0.0.1')
+  }
 }

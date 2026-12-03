@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { generateFromScreenshot, improveCode } from './server/gemini.js'
 import { renderAndScore } from './server/score.js'
-import { captureUrl, describeFacts, withBackdrop } from './server/capture.js'
+import { captureUrl, describeFacts, withBackdrop, captureScreens, snapshotRange } from './server/capture.js'
 import { startLiveServer, setLiveSite, setLiveHtml, getLiveHtml } from './server/live.js'
 
 // A tiny "backend" living inside the dev server.
@@ -59,7 +59,10 @@ function twinframeApi(apiKey) {
 
       // LIVE clone: point the mirror (port 5174) at the website, send back its address + HTML
       startLiveServer()
-      route('/api/live', async ({ url }) => { const liveUrl = setLiveSite(url); return { liveUrl, html: await getLiveHtml() } })
+      route('/api/live', async ({ url, scrollY }) => { const liveUrl = setLiveSite(url, scrollY); return { liveUrl, html: await getLiveHtml() } })
+      // SECTIONS: photos of every screen of a long page, and a snapshot of just the part you pick
+      route('/api/screens', ({ url }) => captureScreens(url))
+      route('/api/snapshot-range', ({ url, y0, y1 }) => snapshotRange(url, y0, y1))
       route('/api/live-html', ({ html }) => { setLiveHtml(html); return { ok: true } })
     },
   }
