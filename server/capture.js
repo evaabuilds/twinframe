@@ -89,7 +89,7 @@ function keepSpare(url, page) {
   g.__tfSpare?.page.close().catch(() => {})
   const spare = { url, page }
   g.__tfSpare = spare
-  setTimeout(() => { if (g.__tfSpare === spare) { g.__tfSpare = null; page.close().catch(() => {}) } }, 120000)
+  setTimeout(() => { if (g.__tfSpare === spare) { g.__tfSpare = null; page.close().catch(() => {}) } }, 60000)
 }
 function takeSpare(url) {
   const spare = globalThis.__tfSpare
@@ -186,7 +186,7 @@ async function scrollSlowly(page, y) {
 
 // SPEED: we keep ONE robot browser running and only open/close tabs.
 // Starting Chrome takes 1-2 seconds every time, so this saves that on every click.
-function getBrowser() {
+export function getBrowser() {
   const g = globalThis
   if (!g.__tfRobot) {
     g.__tfRobot = puppeteer.launch({
@@ -216,7 +216,7 @@ async function openPage(url) {
 
 // SECTIONS step 1: walk down the whole page one screen at a time and take a small photo of each screen,
 // so you can see the long page in pieces and choose which part you want.
-export async function captureScreens(url) {
+export async function captureScreens(url, onScreen = () => {}) {
   const { browser, page } = await openPage(url)
   try {
     const pageHeight = () => page.evaluate(() => document.documentElement.scrollHeight)
@@ -233,7 +233,7 @@ export async function captureScreens(url) {
       height = Math.max(height, await pageHeight()) // pages can grow while we scroll
       if (y >= height) break
       await scrollSlowly(page, y)
-      await new Promise((r) => setTimeout(r, 450))
+      await new Promise((r) => setTimeout(r, 300))
       let realY = await page.evaluate(() => scrollY)
       // some sites lock scrolling while their intro "loading" animation plays. Keep trying for ~6s.
       for (let i = 0; i < 10 && screens.length && realY === screens[screens.length - 1].y; i++) {
@@ -262,6 +262,7 @@ export async function captureScreens(url) {
       })
       const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 60, encoding: 'base64' })
       screens.push({ y: realY, title, imageBase64 })
+      onScreen(screens[screens.length - 1]) // send this screen to the page right away (don't wait for all)
     }
     return { height, screens }
   } finally {

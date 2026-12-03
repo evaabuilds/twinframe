@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { generateFromScreenshot, improveCode } from './server/gemini.js'
 import { renderAndScore } from './server/score.js'
-import { captureUrl, describeFacts, withBackdrop, captureScreens, snapshotRange, snapshotPage, findPages, snapshotSite } from './server/capture.js'
+import { captureUrl, describeFacts, withBackdrop, captureScreens, getBrowser, snapshotRange, snapshotPage, findPages, snapshotSite } from './server/capture.js'
 import { zipSync, strToU8 } from 'fflate'
 import { startLiveServer, setLiveSite, setLiveHtml, getLiveHtml } from './server/live.js'
 
@@ -54,6 +54,20 @@ function twinframeApi(apiKey) {
       route('/api/live', async ({ url, scrollY }) => { const liveUrl = setLiveSite(url, scrollY); return { liveUrl, html: await getLiveHtml() } })
       // SECTIONS: photos of every screen of a long page, and a snapshot of just the part you pick
       route('/api/screens', ({ url }) => captureScreens(url))
+      // STREAM: same job, but every screen is sent the moment it is ready (one JSON per line),
+      // so the photos appear one by one instead of all at the end.
+      server.middlewares.use('/api/screens-stream', async (req, res) => {
+        let body = ''
+        for await (const chunk of req) body += chunk
+        res.setHeader('Content-Type', 'application/x-ndjson')
+        const send = (obj) => res.write(JSON.stringify(obj) + '\n')
+        try {
+          const { height } = await captureScreens(JSON.parse(body).url, (screen) => send({ screen }))
+          send({ done: true, height })
+        } catch (err) { send({ error: err.message }) }
+        res.end()
+      })
+      getBrowser() // start the robot browser now, so the first click doesn't have to wait for it
       route('/api/snapshot-range', ({ url, y0, y1 }) => snapshotRange(url, y0, y1))
       // PAGE: the whole page top to bottom.  WEBSITE: list its pages, then zip the ones you tick.
       route('/api/snapshot-page', async ({ url }) => {

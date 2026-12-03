@@ -126,6 +126,7 @@ function App() {
   const [scope, setScope] = useState('page') // part | page | site
   const [method, setMethod] = useState('exact') // exact | live | ai
   const [screens, setScreens] = useState(null) // photos of each screen (for Part)
+  const [screensDone, setScreensDone] = useState(false)
   const [pick, setPick] = useState(null) // { from, to } screens you chose
   const [pages, setPages] = useState(null) // pages of the website (for Website)
   const [ticked, setTicked] = useState([]) // which pages you ticked
@@ -151,14 +152,16 @@ function App() {
 
   const busy = status === 'working' || status === 'capturing'
   const range = pick && screens ? { from: pick.from, to: pick.to ?? pick.from } : null
-  const rangeY = range ? { y0: screens[range.from].y, y1: screens[range.to].y + 800 } : null
+  const chosenY = range ? screens.slice(range.from, range.to + 1).map((sc) => sc.y) : []
+  const rangeY = range ? { y0: Math.min(...chosenY), y1: Math.max(...chosenY) + 800 } : null
 
   function resetResult() {
     setHtml(''); setScores([]); setLive(null); setZip(null); setError(''); setView('preview')
   }
   function resetAll() {
     resetResult()
-    setImage(null); setFile(null); setCaptured(null); setScreens(null); setPick(null); setPages(null); setTicked([])
+    streamId.current++
+    setImage(null); setFile(null); setCaptured(null); setScreens(null); setScreensDone(false); setPick(null); setPages(null); setTicked([])
     setMoreOpen(false); setStatus('idle')
   }
   function flash(text) { setToast(text); setTimeout(() => setToast(''), 1800) }
@@ -184,7 +187,8 @@ function App() {
       // SPEED: while you look at the photo, quietly start "scroll all screens" and "find pages".
       // When you later click Part or Website, the answer is often already ready.
       const later = (path) => { const job = api(path, { url: clean }); job.catch(() => {}); return job }
-      early.current = { url: clean, screens: later('/api/screens'), pages: later('/api/pages') }
+      early.current = { url: clean, pages: later('/api/pages') }
+      streamScreens(clean)
       setImage(`data:${data.mimeType};base64,${data.imageBase64}`)
       setStatus('idle')
       if (method === 'ai' && mode === 'link') setMethod('exact')
@@ -202,10 +206,7 @@ function App() {
   async function chooseScope(id) {
     setScope(id)
     if (id === 'part' && !screens) {
-      setStep('Scrolling through the whole page…')
-      setStatus('working')
-      const job = (early.current.url === captured.url && early.current.screens) || api('/api/screens', { url: captured.url })
-      try { setScreens((await job).screens); setStatus('idle') } catch (err) { setError(err.message); setStatus('error') }
+      streamScreens(captured.url)
     }
     if (id === 'site' && !pages) {
       setStep('Looking for the other pages of this website…')
@@ -219,6 +220,30 @@ function App() {
       } catch (err) { setError(err.message); setStatus('error') }
     }
   }
+  // STREAM the screen photos: each one shows up the moment the robot takes it.
+  const streamId = useRef(0)
+  async function streamScreens(link) {
+    const me = ++streamId.current // if a new link is opened, the old stream is ignored
+    setScreens([]); setScreensDone(false)
+    try {
+      const res = await fetch('/api/screens-stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: link }) })
+      const reader = res.body.getReader(), text = new TextDecoder()
+      let buffer = ''
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done || me !== streamId.current) break
+        buffer += text.decode(value, { stream: true })
+        const lines = buffer.split('\n'); buffer = lines.pop() // last piece may be half a line
+        for (const line of lines.filter(Boolean)) {
+          const msg = JSON.parse(line)
+          if (msg.screen) setScreens((list) => [...(list || []), msg.screen])
+          if (msg.error) setError(msg.error)
+        }
+      }
+    } catch (err) { setError(err.message) }
+    if (me === streamId.current) setScreensDone(true)
+  }
+
   // First click = start, second click = end. Clicking again starts a new choice.
   function choose(i) {
     if (!pick || pick.to !== null) setPick({ from: i, to: null })
@@ -443,8 +468,8 @@ function App() {
               </div>
             ) : captured && scope === 'part' ? (
               <div className="frame picker">
-                {!screens ? (
-                  <div className="empty"><div className="orbit fast" aria-hidden="true"><span /></div><span>{status === 'error' ? error : step}</span></div>
+                {!screens?.length ? (
+                  <div className="empty"><div className="orbit fast" aria-hidden="true"><span /></div><span>{screensDone ? error || 'No screens found' : 'Scrolling the page… photos appear here one by one'}</span></div>
                 ) : (
                   <>
                     <p className="pick-help">
@@ -458,6 +483,7 @@ function App() {
                           <span><b>{String(i + 1).padStart(2, '0')}</b> {sc.title || 'Screen ' + (i + 1)}</span>
                         </button>
                       ))}
+                      {!screensDone && <div className="thumb loading"><div className="orbit fast" aria-hidden="true"><span /></div><span>Next screen…</span></div>}
                     </div>
                   </>
                 )}
