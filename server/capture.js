@@ -12,6 +12,10 @@ const LIBRARIES = [
   { name: 'Framer Motion', test: /framer-motion|framer\.com/i },
   { name: 'Babylon.js (3D)', test: /babylon/i, global: 'BABYLON' },
   { name: 'Swiper (sliders)', test: /swiper/i, global: 'Swiper' },
+  { name: 'Next.js (React framework)', test: /\/_next\//i, global: '__NEXT_DATA__' },
+  { name: 'Nuxt (Vue framework)', test: /\/_nuxt\//i, global: '__NUXT__' },
+  { name: 'WordPress', test: /\/wp-content\//i },
+  { name: 'Webflow', test: /webflow/i, global: 'Webflow' },
 ]
 
 export async function captureUrl(url) {

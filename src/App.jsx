@@ -37,6 +37,28 @@ function ScaledPreview({ html, src }) {
   )
 }
 
+// Everything the robot browser learned about the website, in one place.
+function Details({ facts, url }) {
+  const rows = [
+    ['Website', url],
+    ['Title', facts.title],
+    ['Tech', facts.libraries.join(', ') || 'plain HTML/CSS/JS'],
+    ['3D / canvas', facts.webgl ? `Yes, ${facts.canvasCount} canvas (WebGL)` : facts.canvasCount ? `${facts.canvasCount} small canvas` : 'No'],
+    ['Videos', facts.videos || 'None'],
+    ['Fonts', facts.fonts.join(', ')],
+    ['Background', facts.pageBg],
+  ]
+  const lists = [['Headings', facts.headings], ['Menu links', facts.links], ['Buttons', facts.buttons]]
+  return (
+    <div className="frame details">
+      <table><tbody>{rows.map(([k, v]) => <tr key={k}><th>{k}</th><td>{String(v)}</td></tr>)}</tbody></table>
+      {lists.map(([k, list]) => list.length > 0 && (
+        <div key={k} className="list"><h3>{k}</h3>{list.map((t, i) => <span key={i} className="chip">{t.slice(0, 60)}</span>)}</div>
+      ))}
+    </div>
+  )
+}
+
 function App() {
   // The screenshot the user gave us, as a temporary browser URL (null = nothing yet).
   const [image, setImage] = useState(null)
@@ -52,7 +74,35 @@ function App() {
   const [url, setUrl] = useState('')
   const [captured, setCaptured] = useState(null) // { imageBase64, mimeType, pageInfo, facts } from a link
   const [live, setLive] = useState(null) // { url, reload } when the real site runs live in the preview
-  const previewHtml = useDeferredValue(html) // while you type in the code, the preview catches up smoothly
+  const [toast, setToast] = useState('')
+  const previewHtml = useDeferredValue(html)
+
+  // The code you take away. For the live clone we add a <base> tag pointing at the real site,
+  // so its pictures, fonts and scripts still load when you open the file anywhere else.
+  function exportHtml() {
+    if (live && captured?.url && !/<base\s/i.test(html)) return html.replace(/<head([^>]*)>/i, `<head$1><base href="${captured.url}">`)
+    return html
+  }
+  function flash(text) { setToast(text); setTimeout(() => setToast(''), 1800) }
+  async function copyCode() {
+    await navigator.clipboard.writeText(exportHtml())
+    flash('Copied! Paste it into any .html file')
+  }
+  function downloadCode() {
+    const blob = new Blob([exportHtml()], { type: 'text/html' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = (captured ? new URL(captured.url).hostname.replace(/^www\./, '') : 'twinframe') + '.html'
+    a.click()
+    flash('Downloaded ' + a.download)
+  }
+  function openInTab() {
+    const w = window.open()
+    if (w) { w.document.write(exportHtml()); w.document.close() }
+  }
+
+  // Which step of the pipeline are we on? (lights up the bar under the header)
+  const stage = status === 'done' ? 4 : status === 'working' ? 3 : (image || captured) ? 2 : status === 'capturing' ? 1 : 0 // while you type in the code, the preview catches up smoothly
 
   // Turn a picked/dropped/pasted file into something the page can show.
   function loadFile(newFile) {
@@ -233,8 +283,16 @@ function App() {
           <h1>Twin<span>frame</span></h1>
         </div>
         <p className="tagline">Screenshot in. Working code out.</p>
-        <span className="status"><i /> v0.1 preview</span>
+        <span className={live ? 'status live' : 'status'}><i /> {live ? 'LIVE MIRROR · :5174' : status === 'working' || status === 'capturing' ? 'PROCESSING' : 'SYSTEM READY'}</span>
       </header>
+
+      <nav className="pipeline" aria-label="Progress">
+        {['Source', 'Capture', 'Build', 'Edit & export'].map((name, i) => (
+          <div key={name} className={stage > i ? 'step done' : stage === i ? 'step now' : 'step'}>
+            <b>{String(i + 1).padStart(2, '0')}</b><span>{name}</span>
+          </div>
+        ))}
+      </nav>
 
       <main className="panels">
         <section className="panel">
@@ -270,12 +328,12 @@ function App() {
               {status === 'working' && <div className="scan" aria-hidden="true" />}
               <button className="ghost" onClick={clearAll}>Remove</button>
               <div className="actions">
-                <button className="generate" onClick={generate} disabled={status === 'working'}>
+                <button className="generate ai" onClick={generate} disabled={status === 'working'}>
                   {status === 'working' ? 'Working…' : '✦ AI rebuild'}
                 </button>
                 {captured && (
                   <>
-                    <button className="generate alt" onClick={showExactSnapshot} disabled={status === 'working'}>⧉ Exact snapshot</button>
+                    <button className="generate alt snap" onClick={showExactSnapshot} disabled={status === 'working'}>⧉ Exact snapshot</button>
                     <button className="generate alt live" onClick={showLive} disabled={status === 'working'}>▶ Live clone</button>
                   </>
                 )}
@@ -306,11 +364,14 @@ function App() {
               <div className="tabs">
                 <button className={view === 'preview' ? 'on' : ''} onClick={() => setView('preview')}>Preview</button>
                 <button className={view === 'code' ? 'on' : ''} onClick={() => setView('code')}>Code</button>
+                {captured && <button className={view === 'details' ? 'on' : ''} onClick={() => setView('details')}>Details</button>}
               </div>
             )}
           </div>
           {status === 'done' || (status === 'working' && html) ? (
-            view === 'preview' ? (
+            view === 'details' && captured ? (
+              <Details facts={captured.facts} url={captured.url} />
+            ) : view === 'preview' ? (
               live ? <ScaledPreview key={live.reload} src={live.url} /> : <ScaledPreview html={previewHtml} />
             ) : (
               // You can edit the AI's code here. The Preview tab shows your changes.
@@ -324,9 +385,18 @@ function App() {
               {status === 'idle' && <span>Your generated page will appear here.</span>}
             </div>
           )}
+          {status === 'done' && html && (
+            <div className="toolbar">
+              <button onClick={copyCode}>⧉ Copy code</button>
+              <button onClick={downloadCode}>⬇ Download .html</button>
+              <button onClick={openInTab}>↗ Open in new tab</button>
+              <span className="size">{(html.length / 1024).toFixed(0)} KB · {html.split('\n').length} lines</span>
+              {toast && <span className="toast">{toast}</span>}
+            </div>
+          )}
           {live && status === 'done' && (
             <div className="scorebar">
-              <span className="score">● LIVE</span>
+              <span className="score live">● LIVE</span>
               <span className="meta">The real website running inside Twinframe · scroll, hover, click · edit it in the Code tab</span>
             </div>
           )}
