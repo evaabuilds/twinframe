@@ -145,11 +145,18 @@ function App() {
   const [live, setLive] = useState(null) // { url, reload }
   const [zip, setZip] = useState(null) // { name, files } after a website clone
   const [view, setView] = useState('preview') // preview | code
-  const [device, setDevice] = useState('laptop') // laptop | phone
+  // laptop | phone. On a phone screen we start in phone view, so the clone is big enough to read
+  const [device, setDevice] = useState(() => (matchMedia('(max-width: 860px)').matches ? 'phone' : 'laptop'))
   const [toast, setToast] = useState('')
   const [theme, setTheme] = useState(() => localStorage.getItem('tf-theme') || 'neon')
   // THEME: put data-theme="emerald" (etc.) on <html>; the CSS then swaps the colours. Saved for next time.
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('tf-theme', theme) }, [theme])
+  // PHONE: the result sits BELOW the source on a small screen, so when a clone is ready we scroll down to it
+  useEffect(() => {
+    if (status === 'done' && matchMedia('(max-width: 860px)').matches) {
+      document.querySelector('.panel.result-side')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [status])
   const previewHtml = useDeferredValue(html)
   const linkInput = useRef(null)
   const early = useRef({}) // SPEED: jobs we start in the background before you even ask
@@ -567,7 +574,7 @@ function App() {
         </section>
 
         {/* ============ RIGHT: result ============ */}
-        <section className="panel">
+        <section className="panel result-side">
           <div className="panel-head">
             <span className="tag">02</span>
             <h2>Result</h2>
