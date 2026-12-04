@@ -12,6 +12,25 @@ function Logo() {
   )
 }
 
+// PROGRESS: a % bar so waiting doesn't feel endless.
+// real = true progress (0 to 1) when we know it, for example "4 of 7 screens done".
+// expect = how long this job usually takes (ms). When we don't know the real progress, the bar moves
+// by time: fast at first, then slower and slower, so it never reaches 100% before the job is really done.
+// top = the highest % the time-guess may reach (for a job with two parts, the first part stops at 40%).
+function Progress({ expect = 15000, real = null, label, top = 95 }) {
+  const [start] = useState(() => Date.now())
+  const [now, setNow] = useState(start)
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 200); return () => clearInterval(t) }, [])
+  const byTime = top * (1 - Math.exp((-1.8 * (now - start)) / expect)) // about 80% when the usual time has passed
+  const pct = Math.min(99, Math.floor(Math.max(byTime, real == null ? 0 : real * 100)))
+  return (
+    <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div className="progress-top"><span>{label}</span><b>{pct}%</b></div>
+      <div className="progress-bar"><i style={{ width: pct + '%' }} /></div>
+    </div>
+  )
+}
+
 // Shows a page at a real device width (1280px laptop or 390px phone), then shrinks it to fit the box.
 // html = code to show (safe sandbox), src = a real address (the live mirror).
 function ScaledPreview({ html, src, device }) {
@@ -162,6 +181,10 @@ function App() {
   const early = useRef({}) // SPEED: jobs we start in the background before you even ask
 
   const busy = status === 'working' || status === 'capturing'
+  // how long the clone usually takes, for the % bar (Live is quick, a whole website is slow)
+  const expectMs = scope === 'site' ? Math.max(1, ticked.length) * 15000
+    : method === 'live' ? 2500 : method === 'ai' ? 60000 : scope === 'part' ? 8000 : 20000
+  const jobKey = `${scope}-${method}-${status === 'working'}`
   const range = pick && screens ? { from: pick.from, to: pick.to ?? pick.from } : null
   const chosenY = range ? screens.slice(range.from, range.to + 1).map((sc) => sc.y) : []
   const rangeY = range ? { y0: Math.min(...chosenY), y1: Math.max(...chosenY) + 800 } : null
@@ -493,14 +516,15 @@ function App() {
             {status === 'capturing' ? (
               <div className="frame empty">
                 <div className="orbit fast" aria-hidden="true"><span /></div>
-                <span>Opening the website in a robot browser…</span>
+                <Progress expect={5000} label="Opening the website in a robot browser…" />
               </div>
             ) : captured && scope === 'part' ? (
               <div className="frame picker">
                 {!screens?.length ? (
-                  <div className="empty"><div className="orbit fast" aria-hidden="true"><span /></div><span>{screensDone ? error || 'No screens found' : 'Scrolling the page… photos appear here one by one'}</span></div>
+                  <div className="empty"><div className="orbit fast" aria-hidden="true"><span /></div>{screensDone ? <span>{error || 'No screens found'}</span> : <Progress expect={20000} top={40} label="Scrolling the page… photos appear here one by one" />}</div>
                 ) : (
                   <>
+                    {!screensDone && <Progress key="screens" expect={600000} real={0.4 + (0.6 * screens.length) / (screens[screens.length - 1].total || 8)} label={`Screen ${screens.length} of about ${screens[screens.length - 1].total || '?'} ready`} />}
                     <p className="pick-help">
                       {!pick ? 'Click the FIRST screen you want…' : pick.to === null ? 'Now click the LAST screen (or the same one again).' : `Screens ${range.from + 1}–${range.to + 1} chosen`}
                       {pick && <button className="linklike" onClick={() => setPick(null)}>Clear</button>}
@@ -520,7 +544,7 @@ function App() {
             ) : captured && scope === 'site' ? (
               <div className="frame sitelist">
                 {!pages ? (
-                  <div className="empty"><div className="orbit fast" aria-hidden="true"><span /></div><span>{status === 'error' ? error : step}</span></div>
+                  <div className="empty"><div className="orbit fast" aria-hidden="true"><span /></div>{status === 'error' ? <span>{error}</span> : <Progress expect={10000} label={step} />}</div>
                 ) : (
                   <>
                     <p className="pick-help">
@@ -609,7 +633,7 @@ function App() {
           ) : (
             <div className="frame empty">
               <div className={status === 'working' ? 'orbit fast' : 'orbit'} aria-hidden="true"><span /></div>
-              {status === 'working' && <span>{step}</span>}
+              {status === 'working' && <Progress key={jobKey} expect={expectMs} label={step} />}
               {status === 'error' && <span className="err">Something went wrong: {error}</span>}
               {(status === 'idle' || status === 'capturing') && <span>Your clone will appear here.</span>}
             </div>

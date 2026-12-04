@@ -310,7 +310,8 @@ export async function captureScreens(url, onScreen = () => {}) {
         return h ? h.innerText.replace(/\s+/g, ' ').trim().slice(0, 50) : ''
       })
       const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 60, encoding: 'base64' })
-      screens.push({ y: realY, title, imageBase64 })
+      // total = our best guess of how many screens this page has, so the page can show a % bar
+      screens.push({ y: realY, title, imageBase64, total: Math.max(screens.length + 1, Math.min(16, Math.ceil(height / 800))) })
       onScreen(screens[screens.length - 1]) // send this screen to the page right away (don't wait for all)
     }
     // SPEED: this tab has now scrolled the whole page (all lazy pictures loaded). Keep it, so

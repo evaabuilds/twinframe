@@ -288,6 +288,16 @@ body, .panel, .frame, button, .step { transition: background-color 0.4s, border-
 .makelive:hover { background: var(--cyan); color: var(--bg); }
 .toolbar button.hot { border-color: var(--cyan); color: var(--cyan); box-shadow: 0 0 14px color-mix(in srgb, var(--cyan) 30%, transparent); }
 
+/* ---------- v0.6: % progress bar while you wait ---------- */
+.progress { width: min(320px, 86%); display: flex; flex-direction: column; gap: 7px; }
+.progress-top { display: flex; align-items: baseline; gap: 10px; font-size: 13.5px; color: var(--muted); }
+.progress-top span { flex: 1; }
+.progress-top b { font-family: 'JetBrains Mono', monospace; font-size: 18px; color: var(--cyan); text-shadow: 0 0 12px color-mix(in srgb, var(--cyan) 60%, transparent); }
+.progress-bar { height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
+.progress-bar i { display: block; height: 100%; border-radius: 99px; transition: width 0.25s linear;
+                  background: linear-gradient(90deg, var(--cyan), var(--violet), var(--pink)); box-shadow: 0 0 12px var(--cyan); }
+.picker > .progress { width: 100%; margin-bottom: 12px; }
+
 /* ---------- v0.6: PHONE layout (Android / iPhone) ---------- */
 /* On a small screen the two panels go one under the other, and everything gets a bit smaller. */
 @media (max-width: 860px) {
