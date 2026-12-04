@@ -213,6 +213,9 @@ async function openPage(url) {
     return { page: ready, browser: { close: () => ready.close().catch(() => {}) } }
   }
   const page = await (await getBrowser()).newPage()
+  // Some sites have a strict security rule (CSP) that blocks extra <style> tags.
+  // We add our own helper styles while copying, so we ask the robot browser to ignore that rule.
+  await page.setBypassCSP(true)
   await page.setViewport({ width: 1280, height: 800 })
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
   await page.waitForNetworkIdle({ idleTime: 500, timeout: 6000 }).catch(() => {})
