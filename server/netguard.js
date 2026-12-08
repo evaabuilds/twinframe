@@ -7,7 +7,7 @@ import dns from 'node:dns/promises'
 import net from 'node:net'
 import os from 'node:os'
 
-export const BLOCKED_MESSAGE = 'This link points to a private or local address, so Twinframe will not open it.'
+export const BLOCKED_MESSAGE = "This address is only reachable inside a private network (like a home router, an office intranet or localhost), so Twinframe can't open it. Twinframe can open any website that is public on the internet."
 
 // Private, local and special ranges that must never be opened.
 const blockList = new net.BlockList()
