@@ -4,6 +4,7 @@
 // so its JavaScript, 3D models and animations load and keep working.
 // The main page's HTML can be replaced with your edited version, so your edits show live.
 import http from 'node:http'
+import { assertPublicUrl, safeFetch } from './netguard.js'
 
 // Kept on globalThis so it survives when Vite reloads this file (the server keeps running).
 const S = (globalThis.__twinframeLive ??= { target: null, mainPath: '/', editedHtml: null, started: false })
@@ -19,10 +20,9 @@ const livePublic = () => (process.env.TF_LIVE_PUBLIC_URL || `http://localhost:${
 const jumpScript = (y) => `<script>addEventListener('load',()=>setTimeout(()=>scrollTo({top:${y},behavior:'instant'}),1200))</script>`
 function withJump(html) { return S.scrollY > 0 ? html.replace(/<\/body>/i, jumpScript(S.scrollY) + '</body>') : html }
 
-export function setLiveSite(url, scrollY = 0) {
+export async function setLiveSite(url, scrollY = 0) {
+  const u = await assertPublicUrl(url) // never mirror a private / local address
   S.scrollY = Math.max(0, Math.round(+scrollY || 0))
-  const u = new URL(url)
-  if (!/^https?:$/.test(u.protocol)) throw new Error('Only http/https links')
   S.target = u.origin
   S.mainPath = u.pathname + u.search
   S.editedHtml = null
@@ -31,7 +31,7 @@ export function setLiveSite(url, scrollY = 0) {
 export function setLiveHtml(html) { S.editedHtml = html }
 export async function getLiveHtml() {
   if (S.editedHtml) return S.editedHtml
-  const r = await fetch(S.target + S.mainPath, { headers: { 'User-Agent': UA } })
+  const r = await safeFetch(S.target + S.mainPath, { headers: { 'User-Agent': UA } })
   return r.text()
 }
 
@@ -53,7 +53,8 @@ async function handle(req, res) {
         return res.end(withJump(S.editedHtml))
       }
       const body = ['GET', 'HEAD'].includes(req.method) ? undefined : await new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))) })
-      const up = await fetch(S.target + req.url, { method: req.method, body, redirect: 'manual', headers: { 'User-Agent': UA, Accept: req.headers.accept || '*/*', 'Content-Type': req.headers['content-type'] || '' } })
+      // safeFetch re-checks the address every time (its DNS could change to a private one later)
+      const up = await safeFetch(S.target + req.url, { method: req.method, body, redirect: 'manual', headers: { 'User-Agent': UA, Accept: req.headers.accept || '*/*', 'Content-Type': req.headers['content-type'] || '' } })
       res.statusCode = up.status
       for (const [k, v] of up.headers) {
         // drop headers that would block the page from showing inside our preview, or that no longer fit

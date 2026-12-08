@@ -1,6 +1,7 @@
 // Opens a website in a hidden "robot" Chrome (Puppeteer), takes a screenshot,
 // and notes what technology the page uses (3D, animation libraries, fonts, text).
 import puppeteer from 'puppeteer'
+import { assertPublicUrl, guardPage } from './netguard.js'
 
 // Known libraries we can recognise from script names or global variables.
 const LIBRARIES = [
@@ -205,7 +206,7 @@ export function getBrowser() {
 // SPEED: we don't wait for "every last file" anymore. We wait until the page is usable,
 // then at most 6 seconds for the network to go quiet, then a short moment for 3D to draw.
 async function openPage(url) {
-  if (!/^https?:\/\//i.test(url)) throw new Error('Please give a full link starting with http:// or https://')
+  await assertPublicUrl(url) // never open a private / local address (see netguard.js)
   const ready = takeSpare(url)
   if (ready) { // already loaded! just go back to the top first
     await scrollSlowly(ready, 0)
@@ -213,6 +214,7 @@ async function openPage(url) {
     return { page: ready, browser: { close: () => ready.close().catch(() => {}) } }
   }
   const page = await (await getBrowser()).newPage()
+  await guardPage(page) // every file the page loads is checked too, not only the first link
   // Some sites have a strict security rule (CSP) that blocks extra <style> tags.
   // We add our own helper styles while copying, so we ask the robot browser to ignore that rule.
   await page.setBypassCSP(true)

@@ -1,6 +1,7 @@
 // Renders the AI's HTML in the robot browser, takes a screenshot of it,
 // and compares it with the original screenshot -> a match score from 0 to 100.
 import puppeteer from 'puppeteer'
+import { guardPage } from './netguard.js'
 
 let browserPromise = null // keep one robot browser open, starting Chrome every time is slow
 function getBrowser() {
@@ -11,6 +12,7 @@ function getBrowser() {
 export async function renderAndScore({ html, imageBase64, mimeType }) {
   const browser = await getBrowser()
   const page = await browser.newPage()
+  await guardPage(page) // the AI's HTML may load files: never from private / local addresses
   try {
     await page.setViewport({ width: 1280, height: 800 })
     await page.setContent(html, { waitUntil: 'networkidle0', timeout: 20000 }).catch(() => {})

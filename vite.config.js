@@ -51,7 +51,7 @@ function twinframeApi(apiKey) {
 
       // LIVE clone: point the mirror (port 5174) at the website, send back its address + HTML
       startLiveServer()
-      route('/api/live', async ({ url, scrollY }) => { const liveUrl = setLiveSite(url, scrollY); return { liveUrl, html: await getLiveHtml() } })
+      route('/api/live', async ({ url, scrollY }) => { const liveUrl = await setLiveSite(url, scrollY); return { liveUrl, html: await getLiveHtml() } })
       // SECTIONS: photos of every screen of a long page, and a snapshot of just the part you pick
       route('/api/screens', ({ url }) => captureScreens(url))
       // STREAM: same job, but every screen is sent the moment it is ready (one JSON per line),
