@@ -32,44 +32,57 @@ for (const [ip, bits] of [
   ['ff00::', 8],       // multicast
 ]) blockList.addSubnet(ip, bits, 'ipv6')
 
-// The server's own addresses (e.g. its public IP) are blocked too: from inside, they can reach
-// ports that the firewall hides from the internet.
+// The server's own addresses (e.g. its public IP): from inside, they can reach ports that the
+// firewall hides from the internet, so only the normal web ports are allowed (see WEB_PORTS).
 function ownAddresses() {
   const out = new Set()
   for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) out.add(a.address.toLowerCase())
   return out
 }
 
-export function isBlockedIp(ip) {
+// 'private' = never allowed. 'own' = this server's own public address. 'public' = normal internet.
+function classifyIp(ip) {
   let addr = String(ip).toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '')
   const mapped = addr.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/) // IPv4 written as IPv6
   if (mapped) addr = mapped[1]
   const type = net.isIP(addr)
-  if (!type) return true // not a real IP: refuse to be safe
-  if (blockList.check(addr, type === 4 ? 'ipv4' : 'ipv6')) return true
-  return ownAddresses().has(addr)
+  if (!type) return 'private' // not a real IP: refuse to be safe
+  if (blockList.check(addr, type === 4 ? 'ipv4' : 'ipv6')) return 'private'
+  return ownAddresses().has(addr) ? 'own' : 'public'
 }
+
+// Websites hosted on THIS same server (e.g. buddybox.evaabuilds.com) are public too, so they are
+// allowed on the normal web ports 80 and 443. Other ports of this server stay blocked, because
+// from inside they could reach services that the firewall hides from the internet.
+const WEB_PORTS = new Set([80, 443])
+
+export function isBlockedIp(ip, port) {
+  const kind = classifyIp(ip)
+  if (kind === 'private') return true
+  if (kind === 'own') return !WEB_PORTS.has(+port)
+  return false
+}
+
+const defaultPort = (u) => +u.port || (/^(https|wss):$/.test(u.protocol) ? 443 : 80)
 
 // Remembers answers for a short time, so a page with 200 files does not ask DNS 200 times.
 const cache = new Map()
 const CACHE_MS = 60_000
 
-export async function isBlockedHost(hostname) {
+export async function isBlockedHost(hostname, port = 443) {
   const host = String(hostname).toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
   if (!host || host === 'localhost' || host.endsWith('.localhost')) return true
-  if (net.isIP(host)) return isBlockedIp(host)
+  if (net.isIP(host)) return isBlockedIp(host, port)
   const hit = cache.get(host)
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.blocked
-  let blocked
-  try {
-    const addrs = await dns.lookup(host, { all: true, verbatim: true })
-    // if ANY address of the name is private, block it (a public name can secretly point inside)
-    blocked = addrs.length === 0 || addrs.some((a) => isBlockedIp(a.address))
-  } catch {
-    blocked = false // name does not exist: nothing private to reach, the normal error will show
+  let addrs = hit && Date.now() - hit.at < CACHE_MS ? hit.addrs : null
+  if (!addrs) {
+    try { addrs = (await dns.lookup(host, { all: true, verbatim: true })).map((a) => a.address) } catch { addrs = [] }
+    cache.set(host, { addrs, at: Date.now() })
   }
-  cache.set(host, { blocked, at: Date.now() })
-  return blocked
+  // name does not exist: nothing private to reach, the normal "could not open" error will show
+  if (addrs.length === 0) return false
+  // if ANY address of the name is private, block it (a public name can secretly point inside)
+  return addrs.some((a) => isBlockedIp(a, port))
 }
 
 // Throws a clear error if the link is not a public http(s) website.
@@ -77,7 +90,7 @@ export async function assertPublicUrl(url) {
   let u
   try { u = new URL(url) } catch { throw new Error('Please give a full link starting with http:// or https://') }
   if (!/^https?:$/.test(u.protocol)) throw new Error('Please give a full link starting with http:// or https://')
-  if (await isBlockedHost(u.hostname)) throw new Error(BLOCKED_MESSAGE)
+  if (await isBlockedHost(u.hostname, defaultPort(u))) throw new Error(BLOCKED_MESSAGE)
   return u
 }
 
@@ -92,7 +105,7 @@ export async function guardPage(page) {
     let u
     try { u = new URL(req.url()) } catch { return req.abort('blockedbyclient').catch(() => {}) }
     if (u.protocol === 'data:' || u.protocol === 'blob:' || u.protocol === 'about:') return req.continue().catch(() => {})
-    if (!/^(https?|wss?):$/.test(u.protocol) || await isBlockedHost(u.hostname)) return req.abort('blockedbyclient').catch(() => {})
+    if (!/^(https?|wss?):$/.test(u.protocol) || await isBlockedHost(u.hostname, defaultPort(u))) return req.abort('blockedbyclient').catch(() => {})
     return req.continue().catch(() => {})
   })
 }
