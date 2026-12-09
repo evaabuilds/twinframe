@@ -1,7 +1,8 @@
 // Opens a website in a hidden "robot" Chrome (Puppeteer), takes a screenshot,
 // and notes what technology the page uses (3D, animation libraries, fonts, text).
 import puppeteer from 'puppeteer'
-import { assertPublicUrl, guardPage } from './netguard.js'
+import { assertPublicUrl, guardPage, BLOCKED_MESSAGE } from './netguard.js'
+import { openTab, photo } from './robottab.js'
 
 // Known libraries we can recognise from script names or global variables.
 const LIBRARIES = [
@@ -73,7 +74,7 @@ export async function captureUrl(url) {
     }, LIBRARIES.map((l) => ({ name: l.name, test: l.test.source, global: l.global })))
 
     // SPEED: opening only needs a photo + facts. The snapshot is made later, when you press Clone.
-    const shot = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })
+    const shot = await photo(page, { type: 'jpeg', quality: 85, encoding: 'base64' })
     // SPEED: don't close this tab yet. The next job for the same link (usually "all screens")
     // can reuse it, so the website doesn't have to load a second time.
     keepSpare(url, page)
@@ -117,7 +118,7 @@ async function takeSnapshot(page, range = null) {
     // hide everything except the canvases for a moment, so text on top of the 3D is not baked into the photo
     await page.addStyleTag({ content: 'body *{visibility:hidden!important} canvas{visibility:visible!important} html,body{background:transparent!important}' }).then((h) => h.evaluate((el) => el.id = 'tf-hide'))
     for (const b of boxes) {
-      try { photos[b.i] = await page.screenshot({ type: 'png', encoding: 'base64', omitBackground: true, clip: { x: b.x, y: b.y, width: b.w, height: b.h } }) } catch { /* skip */ }
+      try { photos[b.i] = await photo(page, { type: 'png', encoding: 'base64', omitBackground: true, clip: { x: b.x, y: b.y, width: b.w, height: b.h } }) } catch { /* skip */ }
     }
     await page.evaluate(() => document.getElementById('tf-hide')?.remove())
   }
@@ -203,6 +204,18 @@ export function getBrowser() {
   return g.__tfRobot
 }
 
+// Turns Chrome's error codes (net::ERR_...) into words a person understands.
+// Returns null when the error is not a clear "could not open" (for example a page that quickly
+// redirects itself gives ERR_ABORTED but still works): then we carry on, like before.
+export function openError(message = '') {
+  const code = (String(message).match(/net::(ERR_[A-Z_]+)/) || [])[1] || ''
+  if (code === 'ERR_NAME_NOT_RESOLVED') return "Twinframe couldn't find this website. Please check the link for typos."
+  if (code === 'ERR_BLOCKED_BY_CLIENT') return BLOCKED_MESSAGE // our network guard stopped it (e.g. a redirect to a private address)
+  if (/^ERR_(CERT|SSL)/.test(code)) return "This website's security certificate is not valid, so Twinframe can't open it safely."
+  if (/^ERR_(CONNECTION|TIMED_OUT|ADDRESS_UNREACHABLE|EMPTY_RESPONSE)/.test(code)) return "This website didn't answer. It may be down right now, please try again later."
+  return null
+}
+
 // SPEED: we don't wait for "every last file" anymore. We wait until the page is usable,
 // then at most 6 seconds for the network to go quiet, then a short moment for 3D to draw.
 async function openPage(url) {
@@ -213,13 +226,21 @@ async function openPage(url) {
     await new Promise((r) => setTimeout(r, 600))
     return { page: ready, browser: { close: () => ready.close().catch(() => {}) } }
   }
-  const page = await (await getBrowser()).newPage()
+  const page = await openTab(await getBrowser())
   await guardPage(page) // every file the page loads is checked too, not only the first link
   // Some sites have a strict security rule (CSP) that blocks extra <style> tags.
   // We add our own helper styles while copying, so we ask the robot browser to ignore that rule.
   await page.setBypassCSP(true)
   await page.setViewport({ width: 1280, height: 800 })
-  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
+  // A slow site (timeout) is still usable, so we go on. But if the site could not be opened at all
+  // (name not found, server down, ...), Chrome shows its own error page: stop with a clear message
+  // instead of "cloning" Chrome's error page.
+  const failed = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }).then(() => null, (err) => err)
+  const reason = failed && failed.name !== 'TimeoutError' && openError(failed.message)
+  if (reason) {
+    await page.close().catch(() => {})
+    throw new Error(reason)
+  }
   await page.waitForNetworkIdle({ idleTime: 500, timeout: 6000 }).catch(() => {})
   await waitForIntro(page)
   return { page, browser: { close: () => page.close().catch(() => {}) } } // "closing" now only closes the tab
@@ -311,7 +332,7 @@ export async function captureScreens(url, onScreen = () => {}) {
         const h = best && (best.closest('h1,h2,h3') || best)
         return h ? h.innerText.replace(/\s+/g, ' ').trim().slice(0, 50) : ''
       })
-      const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 60, encoding: 'base64' })
+      const imageBase64 = await photo(page, { type: 'jpeg', quality: 60, encoding: 'base64' })
       // total = our best guess of how many screens this page has, so the page can show a % bar
       screens.push({ y: realY, title, imageBase64, total: Math.max(screens.length + 1, Math.min(16, Math.ceil(height / 800))) })
       onScreen(screens[screens.length - 1]) // send this screen to the page right away (don't wait for all)
@@ -333,7 +354,7 @@ export async function snapshotRange(url, y0, y1) {
   try {
     await scrollSlowly(page, y0)
     await new Promise((r) => setTimeout(r, 900))
-    const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })
+    const imageBase64 = await photo(page, { type: 'jpeg', quality: 85, encoding: 'base64' })
     const snapshotHtml = await takeSnapshot(page, { y0, y1 })
     return { imageBase64, mimeType: 'image/jpeg', snapshotHtml }
   } finally {
@@ -351,7 +372,7 @@ async function snapshotWholePage(page) {
   }
   await scrollSlowly(page, 0)
   await new Promise((r) => setTimeout(r, 900))
-  const imageBase64 = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })
+  const imageBase64 = await photo(page, { type: 'jpeg', quality: 85, encoding: 'base64' })
   const backdrop = await takeBackdrop(page)
   const snapshotHtml = await takeSnapshot(page)
   return { imageBase64, mimeType: 'image/jpeg', snapshotHtml, backdrop, height }
@@ -436,7 +457,7 @@ export async function snapshotSite(urls) {
 async function takeBackdrop(page) {
   const h = await page.addStyleTag({ content: '*{color:transparent!important;text-shadow:none!important;-webkit-text-stroke:0!important} input::placeholder{color:transparent!important}' })
   await new Promise((r) => setTimeout(r, 150))
-  const img = await page.screenshot({ type: 'jpeg', quality: 85, encoding: 'base64' })
+  const img = await photo(page, { type: 'jpeg', quality: 85, encoding: 'base64' })
   await h.evaluate((el) => el.remove())
   return img
 }

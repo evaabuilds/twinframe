@@ -2,6 +2,7 @@
 // and compares it with the original screenshot -> a match score from 0 to 100.
 import puppeteer from 'puppeteer'
 import { guardPage } from './netguard.js'
+import { openTab, photo } from './robottab.js'
 
 let browserPromise = null // keep one robot browser open, starting Chrome every time is slow
 function getBrowser() {
@@ -11,13 +12,13 @@ function getBrowser() {
 
 export async function renderAndScore({ html, imageBase64, mimeType }) {
   const browser = await getBrowser()
-  const page = await browser.newPage()
+  const page = await openTab(browser)
   await guardPage(page) // the AI's HTML may load files: never from private / local addresses
   try {
     await page.setViewport({ width: 1280, height: 800 })
     await page.setContent(html, { waitUntil: 'networkidle0', timeout: 20000 }).catch(() => {})
     await new Promise((r) => setTimeout(r, 1500)) // fonts, Tailwind and 3D need a moment
-    const renderedBase64 = await page.screenshot({ type: 'jpeg', quality: 80, encoding: 'base64' })
+    const renderedBase64 = await photo(page, { type: 'jpeg', quality: 80, encoding: 'base64' })
 
     // Compare the two pictures inside a blank page using a canvas.
     await page.setContent('<canvas></canvas>')

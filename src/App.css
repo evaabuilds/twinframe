@@ -126,8 +126,7 @@
 /* ---------- Details drawer ---------- */
 .more { margin-left: auto; padding: 5px 12px; border-radius: 99px; border: 1px solid var(--line); background: none; color: var(--muted); font-size: 13px; }
 .more:hover, .more.on { color: var(--accent); border-color: var(--accent); }
-.drawer { position: absolute; inset: 0; z-index: 5; overflow: auto; padding: 18px; border-radius: 14px;
-          background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 20px 50px -20px var(--shadow-c); animation: slide 0.2s ease-out; }
+.drawer { display: block; overflow: auto; padding: 18px; max-height: 54vh; text-align: left; animation: slide 0.2s ease-out; }
 @keyframes slide { from { opacity: 0; transform: translateY(8px); } }
 .drawer-head { display: flex; align-items: center; margin-bottom: 10px; }
 .drawer-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
@@ -207,18 +206,30 @@ textarea.code:focus { border-color: var(--accent); }
 .makelive { margin-left: auto; padding: 6px 14px; border-radius: 99px; border: 1px solid var(--accent); background: transparent; color: var(--accent); font-weight: 600; font-size: 13px; }
 .makelive:hover { background: var(--accent); color: var(--on-accent); }
 
-/* ---------- Contact us ---------- */
-.contact { margin: 0 32px 32px; padding: 28px 32px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface);
-           display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px 40px; align-items: center; }
-.contact h2 { margin: 0 0 8px; font-family: var(--serif); font-size: 24px; font-weight: 600; }
-.contact p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
-.contact-links { display: flex; flex-direction: column; gap: 10px; }
+/* ---------- small footer ---------- */
+.sitefoot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+            padding: 18px 32px 26px; font-size: 13px; color: var(--muted); }
+.sitefoot nav { display: flex; gap: 18px; }
+.sitefoot a { color: var(--muted); text-decoration: none; font-weight: 500; }
+.sitefoot a:hover { color: var(--accent); }
+
+/* ---------- About & Contact page ---------- */
+.aboutpage { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; padding: 24px 32px 8px; display: flex; flex-direction: column; gap: 18px; }
+.back { align-self: flex-start; color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; }
+.back::before { content: '‹'; margin-right: 6px; }
+.back:hover { color: var(--accent); }
+.about-card { padding: 28px; scroll-margin-top: 16px; }
+.about-card .headline { font-size: 26px; margin-bottom: 12px; }
+.about-card p { margin: 0 0 12px; color: var(--muted); font-size: 15px; line-height: 1.65; }
+.about-points { margin: 4px 0 16px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.about-points li { padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); font-size: 14.5px; line-height: 1.5; color: var(--muted); }
+.about-points b { color: var(--text); margin-right: 4px; }
+.contact-links { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
 .contact-links a { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; border-radius: 14px; text-decoration: none;
                    border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text); font-weight: 600; font-size: 14.5px; transition: 0.15s; }
 .contact-links a small { font-size: 12px; font-weight: 500; color: var(--muted); }
 .contact-links a:hover { border-color: var(--accent); }
 .contact-links a:hover span { color: var(--accent); }
-.fineprint { grid-column: 1 / -1; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12.5px !important; }
 
 /* ======================= PHONE (Android / iPhone) ======================= */
 @media (max-width: 860px) {
@@ -261,6 +272,9 @@ textarea.code:focus { border-color: var(--accent); }
   .makelive { margin-left: 0; }
   .thumbs { gap: 8px; }
 
-  .contact { margin: 4px 16px 24px; padding: 22px 18px; grid-template-columns: minmax(0, 1fr); }
-  .contact h2 { font-size: 21px; }
+  .sitefoot { padding: 6px 16px 22px; }
+  .aboutpage { padding: 16px 16px 4px; gap: 14px; }
+  .about-card { padding: 22px 18px; }
+  .about-card .headline { font-size: 23px; }
+  .contact-links { grid-template-columns: minmax(0, 1fr); }
 }

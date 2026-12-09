@@ -184,6 +184,7 @@ function App() {
   }, [themePref])
   // PHONE: one card at a time (Source or Result), switched with the tabs under the header
   const [pane, setPane] = useState('source')
+  const sitePage = useHashPage() // 'app' (the tool) or 'about' (About & Contact page)
   const previewHtml = useDeferredValue(html)
   const linkInput = useRef(null)
   const early = useRef({}) // SPEED: jobs we start in the background before you even ask
@@ -462,6 +463,7 @@ function App() {
         </div>
       </header>
 
+      {sitePage === 'about' ? <AboutPage /> : (<>
       {/* PHONE only (hidden by CSS on a laptop): show one card at a time */}
       <div className="panetabs" role="tablist" aria-label="View">
         <button role="tab" aria-selected={pane === 'source'} className={pane === 'source' ? 'on' : ''} onClick={() => setPane('source')}>Source</button>
@@ -485,7 +487,11 @@ function App() {
                 <button type="submit" disabled={busy}>{status === 'capturing' ? 'Opening…' : 'Open'}</button>
               </form>
               <p className="alt">
-                or <button className="linklike" onClick={() => setMode('shot')}>upload a screenshot</button>
+                {/* opens the file picker straight away (also works when a website is already open) */}
+                or <label className="linklike" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.querySelector('input').click() } }}>
+                  upload a screenshot
+                  <input type="file" accept="image/*" hidden onChange={(e) => { loadFile(e.target.files[0]); e.target.value = '' }} />
+                </label>
                 {captured && <> · <button className="linklike" onClick={() => setMoreOpen(!moreOpen)}>{moreOpen ? 'Hide details' : 'Website details'}</button></>}
               </p>
             </>
@@ -500,8 +506,9 @@ function App() {
           )}
 
           <div className="stage-area">
-            {moreOpen && captured && (
-              <div className="drawer">
+            {/* Website details take the place of the picture, so the choices and the Clone button stay visible */}
+            {moreOpen && captured && status !== 'capturing' ? (
+              <div className="frame drawer">
                 <div className="drawer-head"><h3>Website details</h3><button onClick={() => setMoreOpen(false)}>Close</button></div>
                 <div className="chips">
                   {captured.facts.libraries.map((l) => <span key={l} className="chip hot">{l}</span>)}
@@ -510,9 +517,7 @@ function App() {
                 </div>
                 <Details facts={captured.facts} url={captured.url} />
               </div>
-            )}
-
-            {status === 'capturing' ? (
+            ) : status === 'capturing' ? (
               <div className="frame empty">
                 <div className="orbit fast" aria-hidden="true"><span /></div>
                 <Progress expect={5000} label="Opening the website…" />
@@ -573,14 +578,14 @@ function App() {
               <label className="frame drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]) }}>
                 <span className="big">Drop a screenshot here</span>
                 <span className="hint">or paste with <kbd>Ctrl</kbd> + <kbd>V</kbd>, or tap to choose a picture</span>
-                <input type="file" accept="image/*" onChange={(e) => loadFile(e.target.files[0])} hidden />
+                <input type="file" accept="image/*" onChange={(e) => { loadFile(e.target.files[0]); e.target.value = '' }} hidden />
               </label>
             ) : (
-              <div className="frame empty welcome">
+              <div className="frame empty welcome" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]) }}>
                 {status === 'error' ? <span className="err">{error}</span> : (
                   <>
                     <span className="big">Paste any website link above</span>
-                    <span className="hint">Twinframe opens it, then you choose a part, a page or the whole website.</span>
+                    <span className="hint">Twinframe opens it, then you choose a part, a page or the whole website. You can also drop or paste a screenshot here.</span>
                   </>
                 )}
               </div>
@@ -679,23 +684,74 @@ function App() {
           )}
         </section>
       </main>
+      </>)}
 
-      <footer className="contact" id="contact">
-        <div>
-          <h2>Contact us</h2>
-          <p>
-            Have an idea, found a bug, or want to say hello? We would love to hear from you.
-            Twinframe gets better with every message, and we read each one.
-          </p>
-        </div>
+      <footer className="sitefoot">
+        <span>Crafted by Eva</span>
+        <nav aria-label="About">
+          <a href="#about">About us</a>
+          <a href="#contact">Contact us</a>
+        </nav>
+      </footer>
+    </div>
+  )
+}
+
+// ABOUT & CONTACT: a separate page (#about or #contact in the address), so the tool itself stays clean.
+function AboutPage() {
+  return (
+    <main className="aboutpage">
+      <a className="back" href="#">Back to Twinframe</a>
+      <section id="about" className="panel about-card">
+        <h2 className="headline">About us</h2>
+        <p>
+          Twinframe turns any public website, or just a screenshot of one, into code you can open, edit and keep.
+          Paste a link, choose what to copy, and pick how you want it.
+        </p>
+        <ul className="about-points">
+          <li><b>Live</b> runs the real website inside Twinframe, so 3D, animations and scroll effects keep moving.</li>
+          <li><b>Exact</b> saves a frozen copy of the page&apos;s HTML that looks the same.</li>
+          <li><b>AI</b> writes new, clean code from a picture of the page.</li>
+        </ul>
+        <p>
+          You can copy only a part of a page, the whole page, or several pages of a website at once as a .zip.
+          Twinframe is crafted by Eva, and its code is open on <a href={`${GITHUB_URL}/twinframe`} target="_blank" rel="noopener noreferrer">GitHub</a>.
+        </p>
+      </section>
+      <section id="contact" className="panel about-card">
+        <h2 className="headline">Contact us</h2>
+        <p>
+          Have an idea, found a bug, or just want to say hello? We would love to hear from you.
+          Twinframe gets better with every message, and we read each one.
+        </p>
         <div className="contact-links">
           <a href={`mailto:${CONTACT_EMAIL}`}><small>Email</small><span>{CONTACT_EMAIL}</span></a>
           <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer"><small>GitHub</small><span>github.com/evaabuilds</span></a>
         </div>
-        <p className="fineprint">Twinframe · Crafted by Eva</p>
-      </footer>
-    </div>
+      </section>
+    </main>
   )
+}
+
+// Which page to show: the tool, or About & Contact. Kept in the address (#about) so Back works.
+const pageFromHash = () => (location.hash === '#about' || location.hash === '#contact' ? 'about' : 'app')
+function useHashPage() {
+  const [page, setPage] = useState(pageFromHash)
+  useEffect(() => {
+    const onHash = () => {
+      setPage(pageFromHash())
+      // after the new page is drawn, jump to the right section (or to the top)
+      requestAnimationFrame(() => {
+        const target = location.hash.length > 1 && document.getElementById(location.hash.slice(1))
+        if (target) target.scrollIntoView({ block: 'start' })
+        else window.scrollTo(0, 0)
+      })
+    }
+    window.addEventListener('hashchange', onHash)
+    onHash()
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+  return page
 }
 
 export default App
