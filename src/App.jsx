@@ -88,8 +88,9 @@ function Segmented({ options, value, onChange, small }) {
   return (
     <div className={small ? 'seg small' : 'seg'}>
       {options.map((o) => (
-        <button key={o.id} className={value === o.id ? 'on' : ''} onClick={() => onChange(o.id)} disabled={o.disabled} title={o.hint}>
+        <button key={o.id} className={value === o.id ? 'on' : ''} onClick={() => onChange(o.id)} disabled={o.disabled} title={o.hint} aria-pressed={value === o.id}>
           {o.label}
+          {o.sub && <small>{o.sub}</small>}
         </button>
       ))}
     </div>
@@ -97,14 +98,14 @@ function Segmented({ options, value, onChange, small }) {
 }
 
 const SCOPES = [
-  { id: 'part', label: '◧ Part', hint: 'Only some screens of this page' },
-  { id: 'page', label: '▭ Page', hint: 'This whole page, top to bottom' },
-  { id: 'site', label: '▦ Website', hint: 'Many pages of the site, as a .zip' },
+  { id: 'part', label: 'Part', sub: 'Some screens', hint: 'Only some screens of this page' },
+  { id: 'page', label: 'Page', sub: 'This whole page', hint: 'This whole page, top to bottom' },
+  { id: 'site', label: 'Website', sub: 'Many pages, .zip', hint: 'Many pages of the site, as a .zip' },
 ]
 const METHODS = [
-  { id: 'live', label: '▶ Live', hint: 'The real site running: 3D, animations, scroll effects all move' },
-  { id: 'exact', label: '⧉ Exact', hint: 'A frozen copy of the HTML: looks the same, but nothing moves' },
-  { id: 'ai', label: '✦ AI', hint: 'AI writes new, clean code from the picture' },
+  { id: 'live', label: 'Live', sub: 'Moves like the real site', hint: 'The real site running: 3D, animations, scroll effects all move' },
+  { id: 'exact', label: 'Exact', sub: 'Frozen HTML copy', hint: 'A frozen copy of the HTML: looks the same, but nothing moves' },
+  { id: 'ai', label: 'AI', sub: 'New code from picture', hint: 'AI writes new, clean code from the picture' },
 ]
 
 // Small helper: POST some JSON to our backend and get JSON back (or a clear error).
@@ -127,15 +128,21 @@ function toBase64(f) {
   })
 }
 
-// Colour themes for the app itself (the dots at the top right)
-const THEMES = [
-  { id: 'neon', name: 'Neon', colors: ['#22e4ff', '#8b5cff', '#ff4fd8'] },
-  { id: 'emerald', name: 'Emerald', colors: ['#2bffb1', '#10b981', '#d4ff5c'] },
-  { id: 'crimson', name: 'Crimson', colors: ['#ff3b5c', '#b3123a', '#ffb03b'] },
-  { id: 'solar', name: 'Solar', colors: ['#ffc23b', '#ff7a1a', '#ff3d7f'] },
-  { id: 'ocean', name: 'Ocean', colors: ['#3bc9ff', '#2f6bff', '#7cf8ff'] },
-  { id: 'aurora', name: 'Aurora', colors: ['#7cff6b', '#3be3ff', '#c86bff'] },
+// THEME: only three choices. "system" follows the phone / laptop setting.
+// The same key is read by a tiny script in index.html, so the page never flashes the wrong colours.
+const THEME_KEY = 'tf-theme-mode'
+const svg = (d) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
+const THEME_MODES = [
+  { id: 'system', label: 'System', icon: svg(<><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>) },
+  { id: 'light', label: 'Light', icon: svg(<><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>) },
+  { id: 'dark', label: 'Dark', icon: svg(<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />) },
 ]
+function readThemePref() {
+  try { const t = localStorage.getItem(THEME_KEY); return t === 'light' || t === 'dark' ? t : 'system' } catch { return 'system' }
+}
+
+const CONTACT_EMAIL = 'evaa.builds@gmail.com'
+const GITHUB_URL = 'https://github.com/evaabuilds'
 
 function App() {
   // ----- what you gave us -----
@@ -167,15 +174,16 @@ function App() {
   // laptop | phone. On a phone screen we start in phone view, so the clone is big enough to read
   const [device, setDevice] = useState(() => (matchMedia('(max-width: 860px)').matches ? 'phone' : 'laptop'))
   const [toast, setToast] = useState('')
-  const [theme, setTheme] = useState(() => localStorage.getItem('tf-theme') || 'neon')
-  // THEME: put data-theme="emerald" (etc.) on <html>; the CSS then swaps the colours. Saved for next time.
-  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('tf-theme', theme) }, [theme])
-  // PHONE: the result sits BELOW the source on a small screen, so when a clone is ready we scroll down to it
+  const [themePref, setThemePref] = useState(readThemePref)
+  // THEME: "light" / "dark" go on <html data-theme>; "system" removes it, so the CSS follows the device.
   useEffect(() => {
-    if (status === 'done' && matchMedia('(max-width: 860px)').matches) {
-      document.querySelector('.panel.result-side')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
-  }, [status])
+    const root = document.documentElement
+    if (themePref === 'system') delete root.dataset.theme
+    else root.dataset.theme = themePref
+    try { localStorage.setItem(THEME_KEY, themePref); localStorage.removeItem('tf-theme') } catch { /* private mode: just don't save */ }
+  }, [themePref])
+  // PHONE: one card at a time (Source or Result), switched with the tabs under the header
+  const [pane, setPane] = useState('source')
   const previewHtml = useDeferredValue(html)
   const linkInput = useRef(null)
   const early = useRef({}) // SPEED: jobs we start in the background before you even ask
@@ -305,6 +313,7 @@ function App() {
   async function clone() {
     resetResult()
     setStatus('working')
+    setPane('result') // phone: jump to the Result tab so you see the progress
     try {
       if (!captured) await cloneWithAi()
       else if (scope === 'site') await cloneWebsite()
@@ -427,65 +436,61 @@ function App() {
     return () => window.removeEventListener('paste', onPaste)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---------- the clickable pipeline ----------
+  // ---------- what the screen shows ----------
   const ready = !!(image || captured)
   const cloning = status === 'working' && !step.startsWith('Scrolling through') && !step.startsWith('Looking for')
-  const stage = status === 'done' ? 3 : cloning && ready ? 2 : ready ? 1 : 0
-  const STEPS = [
-    { name: 'Source', hint: 'Give a link or screenshot', go: () => { setMode('link'); linkInput.current?.focus() } },
-    { name: 'Choose', hint: 'Part, page or website', go: () => ready && setView('preview') },
-    { name: 'Clone', hint: 'Exact, live or AI', go: () => ready && !busy && clone() },
-    { name: 'Export', hint: 'Copy, download, edit', go: () => status === 'done' && html && setView('code') },
-  ]
-  const cloneLabel = !captured ? '✦ Build with AI'
-    : scope === 'site' ? `▦ Clone ${ticked.length} page${ticked.length === 1 ? '' : 's'} (.zip)`
+  const hasResult = status === 'done' && (html || zip)
+  const cloneLabel = !captured ? 'Build with AI'
+    : scope === 'site' ? `Clone ${ticked.length} page${ticked.length === 1 ? '' : 's'} (.zip)`
       : scope === 'part' && !range ? 'Pick screens first'
         : `Clone ${scope === 'part' ? `screens ${range.from + 1}–${range.to + 1}` : 'page'}`
 
   return (
     <div className="app">
-      <div className="grid-bg" aria-hidden="true" />
-      <div className="glow glow-a" aria-hidden="true" />
-      <div className="glow glow-b" aria-hidden="true" />
-
       <header className="topbar">
-        <div className="brand"><Logo /><h1>Twin<span>frame</span></h1></div>
+        <div className="brand"><Logo /><h1>Twinframe</h1></div>
         <p className="tagline">Any website in. Working code out.</p>
-        <div className="themes" role="group" aria-label="Theme">
-          {THEMES.map((t) => (
-            <button key={t.id} title={t.name} className={theme === t.id ? 'on' : ''} onClick={() => setTheme(t.id)}
-              style={{ background: `linear-gradient(135deg, ${t.colors.join(', ')})` }} />
-          ))}
+        <div className="topbar-end">
+          <a className="toplink" href="#contact">Contact</a>
+          <div className="themeswitch" role="group" aria-label="Theme">
+            {THEME_MODES.map((t) => (
+              <button key={t.id} className={themePref === t.id ? 'on' : ''} onClick={() => setThemePref(t.id)} aria-pressed={themePref === t.id} aria-label={t.label} title={t.label}>
+                {t.icon}<span>{t.label}</span>
+              </button>
+            ))}
+          </div>
         </div>
-        <span className={live ? 'status live' : 'status'}><i /> {live ? 'LIVE MIRROR' : busy ? 'PROCESSING' : 'SYSTEM READY'}</span>
       </header>
 
-      <nav className="pipeline" aria-label="Steps">
-        {STEPS.map((s, i) => (
-          <button key={s.name} className={stage > i ? 'step done' : stage === i ? 'step now' : 'step'} onClick={s.go}>
-            <b>{String(i + 1).padStart(2, '0')}</b><span>{s.name}<small>{s.hint}</small></span>
-          </button>
-        ))}
-      </nav>
+      {/* PHONE only (hidden by CSS on a laptop): show one card at a time */}
+      <div className="panetabs" role="tablist" aria-label="View">
+        <button role="tab" aria-selected={pane === 'source'} className={pane === 'source' ? 'on' : ''} onClick={() => setPane('source')}>Source</button>
+        <button role="tab" aria-selected={pane === 'result'} className={pane === 'result' ? 'on' : ''} onClick={() => setPane('result')}>
+          Result{(hasResult || cloning) && pane !== 'result' && <i className="dot" aria-label="has news" />}
+        </button>
+      </div>
 
-      <main className="panels">
+      <main className="panels" data-pane={pane}>
         {/* ============ LEFT: source + choices ============ */}
-        <section className="panel">
-          <div className="panel-head">
-            <span className="tag">01</span>
-            <h2>Source</h2>
-            <div className="tabs">
-              <button className={mode === 'link' ? 'on' : ''} onClick={() => setMode('link')}>Website link</button>
-              <button className={mode === 'shot' ? 'on' : ''} onClick={() => setMode('shot')}>Screenshot</button>
-            </div>
-            {captured && <button className={moreOpen ? 'more on' : 'more'} onClick={() => setMoreOpen(!moreOpen)}>⚙ More</button>}
+        <section className="panel source-side">
+          <div className={ready ? 'intro compact' : 'intro'}>
+            <h2 className="headline">Turn any website into clean code.</h2>
+            <p>Paste a link. Pick a part, a page or the whole site. Get code you can edit.</p>
           </div>
 
-          {mode === 'link' && (
-            <form className="linkbar" onSubmit={openLink}>
-              <input ref={linkInput} type="url" placeholder="https://any-website.com" value={url} onChange={(e) => setUrl(e.target.value)} required />
-              <button type="submit" disabled={busy}>{status === 'capturing' ? 'Opening…' : 'Open'}</button>
-            </form>
+          {mode === 'link' ? (
+            <>
+              <form className="linkbar" onSubmit={openLink}>
+                <input ref={linkInput} type="url" placeholder="https://any-website.com" aria-label="Website link" value={url} onChange={(e) => setUrl(e.target.value)} required />
+                <button type="submit" disabled={busy}>{status === 'capturing' ? 'Opening…' : 'Open'}</button>
+              </form>
+              <p className="alt">
+                or <button className="linklike" onClick={() => setMode('shot')}>upload a screenshot</button>
+                {captured && <> · <button className="linklike" onClick={() => setMoreOpen(!moreOpen)}>{moreOpen ? 'Hide details' : 'Website details'}</button></>}
+              </p>
+            </>
+          ) : (
+            <p className="alt">or <button className="linklike" onClick={() => setMode('link')}>paste a website link</button></p>
           )}
           {mode === 'link' && !captured && recent.length > 0 && status !== 'capturing' && (
             <div className="recent">
@@ -494,16 +499,10 @@ function App() {
             </div>
           )}
 
-          {captured && (
-            <div className="choices">
-              <Segmented options={SCOPES} value={scope} onChange={chooseScope} />
-            </div>
-          )}
-
           <div className="stage-area">
             {moreOpen && captured && (
               <div className="drawer">
-                <div className="drawer-head"><h3>Website details</h3><button onClick={() => setMoreOpen(false)}>✕</button></div>
+                <div className="drawer-head"><h3>Website details</h3><button onClick={() => setMoreOpen(false)}>Close</button></div>
                 <div className="chips">
                   {captured.facts.libraries.map((l) => <span key={l} className="chip hot">{l}</span>)}
                   {captured.facts.webgl && <span className="chip hot">3D canvas</span>}
@@ -516,7 +515,7 @@ function App() {
             {status === 'capturing' ? (
               <div className="frame empty">
                 <div className="orbit fast" aria-hidden="true"><span /></div>
-                <Progress expect={5000} label="Opening the website in a robot browser…" />
+                <Progress expect={5000} label="Opening the website…" />
               </div>
             ) : captured && scope === 'part' ? (
               <div className="frame picker">
@@ -526,7 +525,7 @@ function App() {
                   <>
                     {!screensDone && <Progress key="screens" expect={600000} real={0.4 + (0.6 * screens.length) / (screens[screens.length - 1].total || 8)} label={`Screen ${screens.length} of about ${screens[screens.length - 1].total || '?'} ready`} />}
                     <p className="pick-help">
-                      {!pick ? 'Click the FIRST screen you want…' : pick.to === null ? 'Now click the LAST screen (or the same one again).' : `Screens ${range.from + 1}–${range.to + 1} chosen`}
+                      {!pick ? 'Tap the FIRST screen you want…' : pick.to === null ? 'Now tap the LAST screen (or the same one again).' : `Screens ${range.from + 1}–${range.to + 1} chosen`}
                       {pick && <button className="linklike" onClick={() => setPick(null)}>Clear</button>}
                     </p>
                     <div className="thumbs">
@@ -544,7 +543,7 @@ function App() {
             ) : captured && scope === 'site' ? (
               <div className="frame sitelist">
                 {!pages ? (
-                  <div className="empty"><div className="orbit fast" aria-hidden="true"><span /></div>{status === 'error' ? <span>{error}</span> : <Progress expect={10000} label={step} />}</div>
+                  <div className="empty"><div className="orbit fast" aria-hidden="true"><span /></div>{status === 'error' ? <span className="err">{error}</span> : <Progress expect={10000} label={step} />}</div>
                 ) : (
                   <>
                     <p className="pick-help">
@@ -572,27 +571,37 @@ function App() {
               </div>
             ) : mode === 'shot' ? (
               <label className="frame drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]) }}>
-                <div className="drop-icon">⬡</div>
                 <span className="big">Drop a screenshot here</span>
-                <span className="hint">or paste with <kbd>Ctrl</kbd> + <kbd>V</kbd>, or click to choose</span>
+                <span className="hint">or paste with <kbd>Ctrl</kbd> + <kbd>V</kbd>, or tap to choose a picture</span>
                 <input type="file" accept="image/*" onChange={(e) => loadFile(e.target.files[0])} hidden />
               </label>
             ) : (
               <div className="frame empty welcome">
-                <div className="drop-icon">◎</div>
-                <span className="big">Paste any website link above</span>
-                <span className="hint">Twinframe opens it, then you choose a part, a page or the whole website.</span>
-                {status === 'error' && <span className="err">{error}</span>}
+                {status === 'error' ? <span className="err">{error}</span> : (
+                  <>
+                    <span className="big">Paste any website link above</span>
+                    <span className="hint">Twinframe opens it, then you choose a part, a page or the whole website.</span>
+                  </>
+                )}
               </div>
             )}
 
-            {ready && (
-              <div className="clonebar">
-                {captured && scope !== 'site' && <Segmented small options={METHODS} value={method} onChange={setMethod} />}
-                <button className="clone" onClick={clone} disabled={busy || (captured && scope === 'part' && !range) || (scope === 'site' && captured && !ticked.length)}>
-                  {cloning ? 'Working…' : cloneLabel}
-                </button>
+            {captured && (
+              <div>
+                <p className="choice-label">What to copy</p>
+                <Segmented options={SCOPES} value={scope} onChange={chooseScope} />
               </div>
+            )}
+            {captured && scope !== 'site' && (
+              <div>
+                <p className="choice-label">How</p>
+                <Segmented options={METHODS} value={method} onChange={setMethod} />
+              </div>
+            )}
+            {ready && (
+              <button className="clone" onClick={clone} disabled={busy || (captured && scope === 'part' && !range) || (scope === 'site' && captured && !ticked.length)}>
+                {cloning ? 'Working…' : cloneLabel}
+              </button>
             )}
           </div>
         </section>
@@ -600,7 +609,6 @@ function App() {
         {/* ============ RIGHT: result ============ */}
         <section className="panel result-side">
           <div className="panel-head">
-            <span className="tag">02</span>
             <h2>Result</h2>
             {status === 'done' && html && (
               <>
@@ -609,8 +617,8 @@ function App() {
                   <button className={view === 'code' ? 'on' : ''} onClick={() => setView('code')}>Code</button>
                 </div>
                 <div className="tabs devices">
-                  <button className={device === 'laptop' ? 'on' : ''} onClick={() => setDevice('laptop')} title="Laptop size">💻</button>
-                  <button className={device === 'phone' ? 'on' : ''} onClick={() => setDevice('phone')} title="Phone size">📱</button>
+                  <button className={device === 'laptop' ? 'on' : ''} onClick={() => setDevice('laptop')}>Laptop</button>
+                  <button className={device === 'phone' ? 'on' : ''} onClick={() => setDevice('phone')}>Phone</button>
                 </div>
               </>
             )}
@@ -618,21 +626,20 @@ function App() {
 
           {zip && status === 'done' ? (
             <div className="frame zipdone">
-              <div className="drop-icon">▦</div>
               <span className="big">{zip.name} downloaded</span>
               <ul>{zip.files.map((f) => <li key={f}>{f}</li>)}</ul>
-              <a className="clone" href={zip.href} download={zip.name}>⬇ Download again</a>
+              <a className="clone" href={zip.href} download={zip.name}>Download again</a>
               <span className="hint">Unzip it and open index.html. Links between the pages work offline; pictures load from the real site.</span>
             </div>
           ) : (status === 'done' || (status === 'working' && html)) && html ? (
             view === 'preview' ? (
               live ? <ScaledPreview key={live.reload + device} src={live.url} device={device} /> : <ScaledPreview key={device} html={previewHtml} device={device} />
             ) : (
-              <textarea className="frame code" spellCheck="false" value={html} onChange={(e) => setHtml(e.target.value)} />
+              <textarea className="frame code" spellCheck="false" aria-label="Code" value={html} onChange={(e) => setHtml(e.target.value)} />
             )
           ) : (
             <div className="frame empty">
-              <div className={status === 'working' ? 'orbit fast' : 'orbit'} aria-hidden="true"><span /></div>
+              {status === 'working' && <div className="orbit fast" aria-hidden="true"><span /></div>}
               {status === 'working' && <Progress key={jobKey} expect={expectMs} label={step} />}
               {status === 'error' && <span className="err">Something went wrong: {error}</span>}
               {(status === 'idle' || status === 'capturing') && <span>Your clone will appear here.</span>}
@@ -641,21 +648,21 @@ function App() {
 
           {status === 'done' && html && !zip && (
             <div className="toolbar">
-              <button onClick={copyCode}>⧉ Copy code</button>
+              <button onClick={copyCode}>Copy code</button>
               {live ? (
-                <button className="hot" onClick={livePackage} title="index.html + a tiny server, so it runs with everything moving on your PC">📦 Download live package (.zip)</button>
+                <button className="hot" onClick={livePackage} title="index.html + a tiny server, so it runs with everything moving on your PC">Download live package (.zip)</button>
               ) : (
-                <button onClick={downloadCode}>⬇ Download .html</button>
+                <button onClick={downloadCode}>Download .html</button>
               )}
-              <button onClick={openInTab}>↗ Open in new tab</button>
+              <button onClick={openInTab}>Open in new tab</button>
               <span className="size">{(html.length / 1024).toFixed(0)} KB</span>
-              {toast && <span className="toast">{toast}</span>}
+              {toast && <span className="toast" role="status">{toast}</span>}
             </div>
           )}
           {live && status === 'done' && (
             <div className="scorebar">
-              <span className="score live">● LIVE</span>
-              <span className="meta">The real website running inside Twinframe · scroll, hover, click</span>
+              <span className="score live">Live</span>
+              <span className="meta">The real website running inside Twinframe. Scroll, hover, click.</span>
             </div>
           )}
           {scores.length > 0 && !live && (
@@ -665,13 +672,28 @@ function App() {
               <span className="meta">{status === 'working' ? step : `Made by ${model} · frozen copy, nothing moves`}</span>
               {status !== 'working' && captured && (
                 <button className="makelive" onClick={() => { setMethod('live'); resetResult(); setStatus('working'); cloneLive().then(() => setStatus('done'), (err) => { setError(err.message); setStatus('error') }) }}>
-                  ▶ Make it move (Live)
+                  Make it move (Live)
                 </button>
               )}
             </div>
           )}
         </section>
       </main>
+
+      <footer className="contact" id="contact">
+        <div>
+          <h2>Contact us</h2>
+          <p>
+            Have an idea, found a bug, or want to say hello? We would love to hear from you.
+            Twinframe gets better with every message, and we read each one.
+          </p>
+        </div>
+        <div className="contact-links">
+          <a href={`mailto:${CONTACT_EMAIL}`}><small>Email</small><span>{CONTACT_EMAIL}</span></a>
+          <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer"><small>GitHub</small><span>github.com/evaabuilds</span></a>
+        </div>
+        <p className="fineprint">Twinframe · Crafted by Eva</p>
+      </footer>
     </div>
   )
 }
